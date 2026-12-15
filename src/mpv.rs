@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
-use tokio::process::Command;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::process::Command;
 use tokio::sync::{Mutex, mpsc, oneshot};
 
 type Reply = Result<Value, String>;
@@ -21,10 +21,17 @@ type Pending = Arc<StdMutex<HashMap<u64, oneshot::Sender<Reply>>>>;
 
 #[derive(Debug)]
 pub enum Event {
-    PropertyChange { name: String, data: Value },
+    PropertyChange {
+        name: String,
+        data: Value,
+    },
     PlaybackRestart,
     /// Mensaje del registro de mpv (pedido con `request_log_messages`).
-    Log { prefix: String, level: String, text: String },
+    Log {
+        prefix: String,
+        level: String,
+        text: String,
+    },
     /// mpv cerró la conexión (salió).
     Shutdown,
 }
@@ -56,8 +63,8 @@ impl Mpv {
         let (tx, rx) = oneshot::channel();
         self.inner.pending.lock().unwrap().insert(id, tx);
 
-        let mut line = serde_json::to_vec(&json!({ "command": args, "request_id": id }))
-            .expect("JSON siempre serializable");
+        let mut line =
+            serde_json::to_vec(&json!({ "command": args, "request_id": id })).expect("JSON siempre serializable");
         line.push(b'\n');
         if let Err(e) = self.inner.writer.lock().await.write_all(&line).await {
             self.inner.pending.lock().unwrap().remove(&id);
@@ -84,12 +91,7 @@ impl Mpv {
 
     /// Posición actual en microsegundos (unidad de MPRIS).
     pub async fn position_us(&self) -> i64 {
-        self.get("time-pos")
-            .await
-            .ok()
-            .and_then(|v| v.as_f64())
-            .map(|s| (s * 1_000_000.0) as i64)
-            .unwrap_or(0)
+        self.get("time-pos").await.ok().and_then(|v| v.as_f64()).map(|s| (s * 1_000_000.0) as i64).unwrap_or(0)
     }
 }
 

@@ -247,7 +247,8 @@ impl Prefetcher {
                 .enumerate()
                 .map(|(i, it)| {
                     let file = it["filename"].as_str().unwrap_or_default();
-                    let id = player.state.resolved.get(file).map(|r| r.id.clone()).or_else(|| crate::store::video_id(file));
+                    let id =
+                        player.state.resolved.get(file).map(|r| r.id.clone()).or_else(|| crate::store::video_id(file));
                     (i, id, it["current"].as_bool() == Some(true))
                 })
                 .collect()
@@ -339,7 +340,6 @@ impl Prefetcher {
         result
     }
 }
-
 
 #[cfg(test)]
 mod tests {

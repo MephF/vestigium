@@ -24,10 +24,7 @@ pub struct Playlist {
 impl Playlist {
     /// Imagen a mostrar: la personalizada o la portada descargada de YouTube.
     pub fn cover(&self) -> Option<PathBuf> {
-        self.icon
-            .clone()
-            .filter(|p| p.exists())
-            .or_else(|| Some(cover_path(&self.id)).filter(|p| p.exists()))
+        self.icon.clone().filter(|p| p.exists()).or_else(|| Some(cover_path(&self.id)).filter(|p| p.exists()))
     }
 }
 
@@ -58,10 +55,7 @@ pub fn icon_path(id: &str) -> PathBuf {
 }
 
 pub fn load() -> Vec<Playlist> {
-    std::fs::read_to_string(config_file())
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
+    std::fs::read_to_string(config_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
 pub fn save(list: &[Playlist]) -> Result<(), String> {
@@ -78,9 +72,7 @@ pub fn list_id(url: &str) -> Option<String> {
     let url = url.trim();
     let start = ["?list=", "&list="].iter().find_map(|k| url.find(k).map(|i| i + k.len()))?;
     let rest = &url[start..];
-    let end = rest
-        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
-        .unwrap_or(rest.len());
+    let end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_')).unwrap_or(rest.len());
     (end > 0).then(|| rest[..end].to_owned())
 }
 
@@ -92,9 +84,7 @@ pub fn playlist_url(id: &str) -> String {
 pub fn video_id(url: &str) -> Option<String> {
     let start = ["?v=", "&v=", "youtu.be/"].iter().find_map(|k| url.find(k).map(|i| i + k.len()))?;
     let rest = &url[start..];
-    let end = rest
-        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
-        .unwrap_or(rest.len());
+    let end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_')).unwrap_or(rest.len());
     (end > 0).then(|| rest[..end].to_owned())
 }
 
@@ -122,28 +112,19 @@ pub fn fetch_info(url: &str) -> Result<Info, String> {
     let v: Value = serde_json::from_slice(&out.stdout).map_err(|e| format!("Respuesta rara de yt-dlp: {e}"))?;
 
     let entries = v["entries"].as_array();
-    let count = v["playlist_count"]
-        .as_u64()
-        .or_else(|| entries.map(|e| e.len() as u64))
-        .map(|c| c as u32);
-    let thumbnail = v["thumbnails"]
-        .as_array()
-        .and_then(|t| t.last())
-        .and_then(|t| t["url"].as_str())
-        .map(str::to_owned)
-        .or_else(|| {
-            let id = entries?.first()?["id"].as_str()?;
-            Some(format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"))
-        });
+    let count = v["playlist_count"].as_u64().or_else(|| entries.map(|e| e.len() as u64)).map(|c| c as u32);
+    let thumbnail =
+        v["thumbnails"].as_array().and_then(|t| t.last()).and_then(|t| t["url"].as_str()).map(str::to_owned).or_else(
+            || {
+                let id = entries?.first()?["id"].as_str()?;
+                Some(format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"))
+            },
+        );
     Ok(Info {
         title: v["title"].as_str().unwrap_or("Lista sin nombre").to_owned(),
         count,
         thumbnail,
-        entries: entries
-            .into_iter()
-            .flatten()
-            .filter_map(|e| e["id"].as_str().map(str::to_owned))
-            .collect(),
+        entries: entries.into_iter().flatten().filter_map(|e| e["id"].as_str().map(str::to_owned)).collect(),
     })
 }
 
@@ -156,12 +137,7 @@ fn friendly_error(stderr: &str) -> String {
     } else if lower.contains("unable to download") || lower.contains("network") {
         "No se pudo conectar con YouTube. Revisa tu conexión.".into()
     } else {
-        stderr
-            .lines()
-            .rfind(|l| l.contains("ERROR"))
-            .unwrap_or("yt-dlp falló sin explicar por qué")
-            .trim()
-            .to_owned()
+        stderr.lines().rfind(|l| l.contains("ERROR")).unwrap_or("yt-dlp falló sin explicar por qué").trim().to_owned()
     }
 }
 
@@ -169,12 +145,7 @@ fn download(url: &str, dest: &Path) -> bool {
     if let Some(dir) = dest.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    Command::new("curl")
-        .args(["-sfL", "-m", "20", "-o"])
-        .arg(dest)
-        .arg(url)
-        .status()
-        .is_ok_and(|s| s.success())
+    Command::new("curl").args(["-sfL", "-m", "20", "-o"]).arg(dest).arg(url).status().is_ok_and(|s| s.success())
 }
 
 /// Recorta al centro en cuadrado y reduce a 256x256 con ffmpeg (las fotos de 4K ocuparían
@@ -206,14 +177,8 @@ pub fn add(url: &str, name: Option<String>) -> Result<Playlist, String> {
     if let Some(thumb) = &info.thumbnail {
         download(thumb, &cover_path(&id));
     }
-    let playlist = Playlist {
-        id,
-        url,
-        name: name.unwrap_or(info.title),
-        count: info.count,
-        icon: None,
-        entries: info.entries,
-    };
+    let playlist =
+        Playlist { id, url, name: name.unwrap_or(info.title), count: info.count, icon: None, entries: info.entries };
 
     // Se vuelve a leer por si cambió mientras se consultaba a YouTube.
     let mut all = load();
@@ -272,7 +237,10 @@ mod tests {
     fn extrae_id_de_video() {
         use super::video_id;
         assert_eq!(video_id("https://music.youtube.com/watch?v=ZVEeAxeyAPU").as_deref(), Some("ZVEeAxeyAPU"));
-        assert_eq!(video_id("https://www.youtube.com/watch?list=PL1&v=Fo89b8zAIE4&t=3").as_deref(), Some("Fo89b8zAIE4"));
+        assert_eq!(
+            video_id("https://www.youtube.com/watch?list=PL1&v=Fo89b8zAIE4&t=3").as_deref(),
+            Some("Fo89b8zAIE4")
+        );
         assert_eq!(video_id("https://youtu.be/oLgZo6Qi3Uo").as_deref(), Some("oLgZo6Qi3Uo"));
         assert_eq!(video_id("https://rr3---sn.googlevideo.com/videoplayback?expire=1&itag=251"), None);
     }

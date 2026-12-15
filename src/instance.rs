@@ -25,8 +25,7 @@ pub fn paths() -> Paths {
 }
 
 fn alive(pid: u32) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/comm"))
-        .is_ok_and(|comm| comm.trim() == env!("CARGO_PKG_NAME"))
+    std::fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|comm| comm.trim() == env!("CARGO_PKG_NAME"))
 }
 
 /// La instancia que está sonando, si la hay (ignora archivos de una instancia muerta).

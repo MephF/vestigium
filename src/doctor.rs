@@ -64,9 +64,8 @@ pub fn ytdlp_warning() -> Option<String> {
         return Some("No se encontró yt-dlp: sin él no suena nada. Instálalo: sudo pacman -S yt-dlp".into());
     };
     let age = ytdlp_age_days(&version, today())?;
-    (age > YTDLP_MAX_AGE_DAYS).then(|| {
-        format!("yt-dlp tiene {age} días. Si algo falla, actualízalo: sudo pacman -Syu yt-dlp")
-    })
+    (age > YTDLP_MAX_AGE_DAYS)
+        .then(|| format!("yt-dlp tiene {age} días. Si algo falla, actualízalo: sudo pacman -Syu yt-dlp"))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -185,7 +184,10 @@ pub async fn run() -> bool {
             r.line(
                 Level::Warn,
                 "opciones de mpv",
-                &format!("esta versión no reconoce {}; sigue sonando, pero mpv usa algo más de RAM", unknown.join(", ")),
+                &format!(
+                    "esta versión no reconoce {}; sigue sonando, pero mpv usa algo más de RAM",
+                    unknown.join(", ")
+                ),
             );
         }
     }

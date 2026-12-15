@@ -4,9 +4,9 @@
 use crate::mpv::{Event, Mpv};
 use serde_json::{Value as Json, json};
 use std::collections::HashMap;
+use zbus::interface;
 use zbus::object_server::{InterfaceRef, SignalEmitter};
 use zbus::zvariant::{ObjectPath, OwnedValue, Value};
-use zbus::interface;
 
 pub const PATH: &str = "/org/mpris/MediaPlayer2";
 
@@ -128,13 +128,9 @@ impl State {
             return Some(&r.id);
         }
         let path = self.path.as_deref()?;
-        let start = ["?v=", "&v=", "youtu.be/"]
-            .iter()
-            .find_map(|k| path.find(k).map(|i| i + k.len()))?;
+        let start = ["?v=", "&v=", "youtu.be/"].iter().find_map(|k| path.find(k).map(|i| i + k.len()))?;
         let rest = &path[start..];
-        let end = rest
-            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
-            .unwrap_or(rest.len());
+        let end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_')).unwrap_or(rest.len());
         (end > 0).then(|| &rest[..end])
     }
 }
@@ -361,11 +357,7 @@ fn is_looping(v: &Json) -> bool {
 
 /// Busca una clave en los metadatos de mpv sin distinguir mayúsculas.
 fn meta_get(meta: &Json, key: &str) -> Option<String> {
-    meta.as_object()?
-        .iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case(key))
-        .and_then(|(_, v)| v.as_str())
-        .map(str::to_owned)
+    meta.as_object()?.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).and_then(|(_, v)| v.as_str()).map(str::to_owned)
 }
 
 pub async fn handle_event(iface: &InterfaceRef<Player>, mpv: &Mpv, ev: Event) -> zbus::Result<()> {
@@ -406,10 +398,8 @@ pub async fn handle_event(iface: &InterfaceRef<Player>, mpv: &Mpv, ev: Event) ->
                 "path" => s.path = data.as_str().map(str::to_owned),
                 "playlist-pos" => s.playlist_pos = data.as_i64().unwrap_or(0),
                 _ => {
-                    s.artist = meta_get(&data, "artist").or_else(|| {
-                        meta_get(&data, "uploader")
-                            .map(|u| u.trim_end_matches(" - Topic").to_owned())
-                    });
+                    s.artist = meta_get(&data, "artist")
+                        .or_else(|| meta_get(&data, "uploader").map(|u| u.trim_end_matches(" - Topic").to_owned()));
                     s.album = meta_get(&data, "album");
                 }
             }

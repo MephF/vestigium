@@ -193,32 +193,38 @@ fn main() -> Result<(), slint::PlatformError> {
             let Some(ui) = weak.upgrade() else { return };
             let url = url.trim().to_owned();
             if store::list_id(&url).is_none() {
-                show(&ui, "Ese enlace no es de una lista (le falta «list=…»). Cópialo desde Compartir → Copiar enlace.", true);
+                show(
+                    &ui,
+                    "Ese enlace no es de una lista (le falta «list=…»). Cópialo desde Compartir → Copiar enlace.",
+                    true,
+                );
                 return;
             }
             ui.set_busy(true);
             show(&ui, "Buscando la lista en YouTube…", false);
-            background(&ui, move || store::add(&url, None), |ui, result| {
-                ui.set_busy(false);
-                match result {
-                    Ok(p) => {
-                        ui.set_url_text(SharedString::new());
-                        show(ui, &format!("Añadida: {}", p.name), false);
-                        refresh(ui);
-                        run_engine(["warm", p.id.as_str()]);
+            background(
+                &ui,
+                move || store::add(&url, None),
+                |ui, result| {
+                    ui.set_busy(false);
+                    match result {
+                        Ok(p) => {
+                            ui.set_url_text(SharedString::new());
+                            show(ui, &format!("Añadida: {}", p.name), false);
+                            refresh(ui);
+                            run_engine(["warm", p.id.as_str()]);
+                        }
+                        Err(e) => show(ui, &e, true),
                     }
-                    Err(e) => show(ui, &e, true),
-                }
-            });
+                },
+            );
         }
     });
 
     ui.on_play(|id: SharedString| {
         let Some(p) = find(&id) else { return };
         let icon = p.cover().map(|c| c.to_string_lossy().into_owned()).unwrap_or("multimedia-player".into());
-        run_engine([
-            "toggle", &p.url, "--name", &p.name, "--icon", &icon, "--desktop", DESKTOP_ID,
-        ]);
+        run_engine(["toggle", &p.url, "--name", &p.name, "--icon", &icon, "--desktop", DESKTOP_ID]);
     });
 
     ui.on_rename({
@@ -253,8 +259,11 @@ fn main() -> Result<(), slint::PlatformError> {
                 &ui,
                 move || -> Result<Option<PathBuf>, String> {
                     let Some(file) = kdialog(&[
-                        "--title", "Elegir imagen",
-                        "--getopenfilename", &pictures, "Imágenes (*.png *.jpg *.jpeg *.webp *.bmp)",
+                        "--title",
+                        "Elegir imagen",
+                        "--getopenfilename",
+                        &pictures,
+                        "Imágenes (*.png *.jpg *.jpeg *.webp *.bmp)",
                     ]) else {
                         return Ok(None);
                     };

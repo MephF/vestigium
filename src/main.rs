@@ -3,14 +3,14 @@
 //! mpv (+ yt-dlp) reproduce el audio; este proceso lo controla por IPC y lo publica en D-Bus
 //! como reproductor MPRIS, así KDE muestra título, portada y controles.
 
-use ytm_lite::mpris::{self, OBSERVED, PATH, Player, Root, State};
-use ytm_lite::prefetch::Stream;
-use ytm_lite::{APP, doctor, instance, log, mpv, prefetch, store, warm};
 use serde_json::{Value, json};
 use std::process::{ExitCode, Stdio};
 use std::time::Duration;
 use tokio::process::Command;
 use tokio::signal::unix::{SignalKind, signal};
+use ytm_lite::mpris::{self, OBSERVED, PATH, Player, Root, State};
+use ytm_lite::prefetch::Stream;
+use ytm_lite::{APP, doctor, instance, log, mpv, prefetch, store, warm};
 
 const BUS_NAME: &str = "org.mpris.MediaPlayer2.ytm_lite";
 
@@ -168,9 +168,7 @@ async fn main() -> ExitCode {
             }
             Ok(())
         }
-        Some("doctor") => {
-            if doctor::run().await { Ok(()) } else { return ExitCode::FAILURE }
-        }
+        Some("doctor") => return if doctor::run().await { ExitCode::SUCCESS } else { ExitCode::FAILURE },
         Some("-h" | "--help" | "help") => {
             print!("{USAGE}");
             Ok(())
@@ -243,7 +241,9 @@ fn build_queue(opts: &Opts) -> Option<Queue> {
 async fn play(paths: &instance::Paths, opts: Opts, toggle: bool) -> Result<(), String> {
     if let Some(r) = instance::running(paths) {
         instance::stop(paths).await;
-        if toggle && store::list_id(&r.url).or(Some(r.url.clone())) == store::list_id(&opts.url).or(Some(opts.url.clone())) {
+        if toggle
+            && store::list_id(&r.url).or(Some(r.url.clone())) == store::list_id(&opts.url).or(Some(opts.url.clone()))
+        {
             notify(&opts.icon, &opts.name, "Detenido");
             return Ok(());
         }
@@ -279,11 +279,7 @@ async fn play(paths: &instance::Paths, opts: Opts, toggle: bool) -> Result<(), S
         // Enlace no guardado: mpv expande la lista con yt-dlp (más lento).
         cmd.arg("--idle=no").args(opts.shuffle.then_some("--shuffle")).arg("--").arg(&opts.url);
     }
-    cmd
-    .stdin(Stdio::null())
-    .stdout(Stdio::null())
-    .stderr(Stdio::null())
-    .kill_on_drop(true);
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true);
     // Si ytm-lite muere de golpe, el kernel también termina mpv.
     unsafe {
         cmd.pre_exec(|| {
@@ -349,11 +345,7 @@ async fn run_bridge(
         let fallback = format!("{BUS_NAME}.instance{}", std::process::id());
         conn.request_name(fallback).await.map_err(|e| e.to_string())?;
     }
-    let iface = conn
-        .object_server()
-        .interface::<_, Player>(PATH)
-        .await
-        .map_err(|e| e.to_string())?;
+    let iface = conn.object_server().interface::<_, Player>(PATH).await.map_err(|e| e.to_string())?;
 
     let list_id = queue.as_ref().map(|q| q.list_id.clone());
     let mut first_id = None;
@@ -445,7 +437,8 @@ async fn run_bridge(
         }
     }
     if !loaded && !stopped_by_signal {
-        let msg = "No se pudo cargar la lista. Revisa que el enlace esté completo y que la lista sea pública o no listada.";
+        let msg =
+            "No se pudo cargar la lista. Revisa que el enlace esté completo y que la lista sea pública o no listada.";
         notify("dialog-error", &opts.name, msg);
         return Err(msg.into());
     }
