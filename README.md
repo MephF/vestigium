@@ -159,6 +159,15 @@ Prueba de resistencia (40 min, cambio de canción cada 30 s, 80 canciones):
 | Motor | 4,9 MB | 4,8 MB |
 | Errores | 0 | 0 |
 
+## Desarrollo
+
+La CI (GitHub Actions, en un contenedor de Arch) revisa cada push a `main` y cada PR:
+`cargo fmt --check`, `cargo clippy -D warnings` y los tests. Al subir un tag `v*` compila el
+PKGBUILD y añade a la release el paquete de pacman, el tarball con los binarios y
+`SHA256SUMS`; si la release no existe, la crea con el mensaje del tag (las versiones con guion,
+como `-alpha.3`, quedan como previas). Desde la pestaña Actions se puede lanzar a mano para
+obtener el paquete sin publicar nada.
+
 ## Ideas para más adelante
 
 - Reordenar las listas arrastrándolas.
