@@ -149,7 +149,7 @@ pub struct Player {
 impl Player {
     async fn run(&self, cmd: Json) {
         if let Err(e) = self.mpv.command(cmd.clone()).await {
-            eprintln!("ytm-lite: {cmd} falló: {e}");
+            crate::log::error(&format!("{cmd} falló: {e}"));
         }
     }
 }
@@ -372,7 +372,7 @@ pub async fn handle_event(iface: &InterfaceRef<Player>, mpv: &Mpv, ev: Event) ->
     let em = iface.signal_emitter();
     let (name, data) = match ev {
         Event::PlaybackRestart => return Player::seeked(em, mpv.position_us().await).await,
-        Event::Shutdown => return Ok(()),
+        Event::Shutdown | Event::Log { .. } => return Ok(()),
         Event::PropertyChange { name, data } => (name, data),
     };
 

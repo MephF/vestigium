@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 use ytm_lite::store::{self, Playlist};
-use ytm_lite::instance;
+use ytm_lite::{instance, log};
 
 /// Nombre del .desktop de la ventana: KDE lo usa como icono del reproductor en el widget.
 const DESKTOP_ID: &str = "ytm-lite-gui";
@@ -38,7 +38,7 @@ fn run_engine<S: AsRef<OsStr>>(args: impl IntoIterator<Item = S>) {
     match cmd.spawn() {
         // Se recoge en un hilo para no dejar procesos zombi mientras la ventana sigue abierta.
         Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
-        Err(e) => eprintln!("ytm-lite-gui: no se pudo lanzar ytm-lite: {e}"),
+        Err(e) => log::error(&format!("no se pudo lanzar ytm-lite: {e}")),
     }
 }
 
@@ -168,6 +168,7 @@ fn watch_engine(ui: &AppWindow) {
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    log::install_panic_hook();
     let ui = AppWindow::new()?;
     // Igual que el nombre del .desktop: así KDE muestra el icono de la app en la ventana y la barra.
     slint::set_xdg_app_id(DESKTOP_ID)?;

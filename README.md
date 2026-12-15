@@ -49,6 +49,7 @@ GPU, lo que ahorra decenas de MB.
 ytm-lite toggle <url> [--name <texto>] [--icon <ruta>] [--desktop <id>] [--no-shuffle] [-- <args de mpv>]
 ytm-lite play <url> ...   # reproduce, reemplazando lo que suene
 ytm-lite stop | pause | next | prev | status
+ytm-lite log [<n>]         # últimos errores registrados
 ytm-lite add <url> [--name <texto>] | list | remove <id>
 ```
 
@@ -72,6 +73,9 @@ para mostrar el icono del reproductor.
 ## Detalles
 
 - Una sola instancia a la vez; el estado vive en `$XDG_RUNTIME_DIR/ytm-lite/`.
+- Los errores del motor, de mpv y de yt-dlp se guardan en `~/.local/state/ytm-lite/ytm-lite.log`
+  (con fecha; al pasar de 256 KiB se renombra a `ytm-lite.log.1`). Cuando la ventana lanza el
+  motor no hay terminal donde verlos: `ytm-lite log` muestra los últimos.
 - mpv se lanza con `--load-scripts=no` para que el plugin `mpv-mpris` (si está instalado)
   no publique un segundo reproductor.
 - La portada es la miniatura del video (`i.ytimg.com/vi/<id>/mqdefault.jpg`); KDE la descarga.

@@ -21,6 +21,8 @@ type Pending = Arc<StdMutex<HashMap<u64, oneshot::Sender<Reply>>>>;
 pub enum Event {
     PropertyChange { name: String, data: Value },
     PlaybackRestart,
+    /// Mensaje del registro de mpv (pedido con `request_log_messages`).
+    Log { prefix: String, level: String, text: String },
     /// mpv cerró la conexión (salió).
     Shutdown,
 }
@@ -101,6 +103,11 @@ async fn read_loop(read: OwnedReadHalf, pending: Pending, tx: mpsc::UnboundedSen
                     data: msg.get("data").cloned().unwrap_or(Value::Null),
                 },
                 "playback-restart" => Event::PlaybackRestart,
+                "log-message" => Event::Log {
+                    prefix: msg["prefix"].as_str().unwrap_or_default().to_owned(),
+                    level: msg["level"].as_str().unwrap_or_default().to_owned(),
+                    text: msg["text"].as_str().unwrap_or_default().trim_end().to_owned(),
+                },
                 _ => continue,
             };
             let _ = tx.send(ev);

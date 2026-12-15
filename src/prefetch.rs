@@ -288,7 +288,7 @@ impl Prefetcher {
         let me = self.clone();
         tokio::spawn(async move {
             if let Err(e) = me.run(&mpv, &iface).await {
-                eprintln!("ytm-lite: precarga: {e}");
+                crate::log::error(&format!("precarga: {e}"));
             }
         });
     }

@@ -5,7 +5,7 @@
 
 use ytm_lite::mpris::{self, OBSERVED, PATH, Player, Root, State};
 use ytm_lite::prefetch::Stream;
-use ytm_lite::{APP, instance, mpv, prefetch, store, warm};
+use ytm_lite::{APP, instance, log, mpv, prefetch, store, warm};
 use serde_json::{Value, json};
 use std::process::{ExitCode, Stdio};
 use std::time::Duration;
@@ -24,6 +24,7 @@ Uso:
   ytm-lite pause                     Pausa / reanuda
   ytm-lite next | prev               Canción siguiente / anterior
   ytm-lite status                    Muestra qué está sonando
+  ytm-lite log [<n>]                 Muestra los últimos n errores registrados (30 por defecto)
 
 Listas guardadas (las mismas que ve ytm-lite-gui):
   ytm-lite add <url> [--name <texto>]  Guarda una lista (toma nombre y portada de YouTube)
@@ -91,8 +92,11 @@ fn notify(icon: &str, title: &str, body: &str) {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
+    log::install_panic_hook();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let paths = instance::paths();
+    // Lo que lanza la ventana (sin terminal donde ver los errores) queda en el registro.
+    let logged = matches!(args.first().map(String::as_str), Some("play" | "toggle" | "warm"));
 
     let result = match args.first().map(String::as_str) {
         Some(cmd @ ("play" | "toggle")) => match parse_opts(&args[1..]) {
@@ -149,6 +153,20 @@ async fn main() -> ExitCode {
             Some(id) => store::remove(id).map(|p| println!("Borrada: {}", p.name)),
             None => return fail(USAGE),
         },
+        Some("log") => {
+            let n = match args.get(1).map(|n| n.parse::<usize>()) {
+                None => 30,
+                Some(Ok(n)) => n,
+                Some(Err(_)) => return fail(USAGE),
+            };
+            let lines = log::tail(n);
+            if lines.is_empty() {
+                println!("Sin errores registrados ({}).", log::path().display());
+            } else {
+                println!("{}", lines.join("\n"));
+            }
+            Ok(())
+        }
         Some("-h" | "--help" | "help") => {
             print!("{USAGE}");
             Ok(())
@@ -158,6 +176,10 @@ async fn main() -> ExitCode {
 
     match result {
         Ok(()) => ExitCode::SUCCESS,
+        Err(e) if logged && !e.contains(USAGE) => {
+            log::error(&e);
+            ExitCode::FAILURE
+        }
         Err(e) => fail(&e),
     }
 }
@@ -333,6 +355,8 @@ async fn run_bridge(
     for (i, prop) in OBSERVED.iter().enumerate() {
         mpv.observe(i as u64 + 1, prop).await?;
     }
+    // Los errores de mpv (no puede abrir una URL, falla yt-dlp dentro de mpv…) van al registro.
+    mpv.command(json!(["request_log_messages", "error"])).await?;
 
     let root = Root { mpv: mpv.clone(), identity: opts.name.clone(), desktop_entry: opts.desktop.clone() };
     let player = Player {
@@ -368,7 +392,7 @@ async fn run_bridge(
                     q.urls.remove(0);
                     q.first = Some(stream);
                 }
-                Err(e) => eprintln!("ytm-lite: primera canción: {}", e.message),
+                Err(e) => log::error(&format!("primera canción: {}", e.message)),
             }
         }
         if let Some(first) = q.first {
@@ -398,6 +422,7 @@ async fn run_bridge(
         tokio::select! {
             ev = events.recv() => match ev {
                 None | Some(mpv::Event::Shutdown) => break,
+                Some(mpv::Event::Log { prefix, level, text }) => log::error(&format!("mpv [{prefix}] {level}: {text}")),
                 Some(ev) => {
                     // Precargar la siguiente al cambiar de canción, al expandirse la lista y al
                     // reanudar (tras una pausa larga la URL precargada puede estar por caducar).
@@ -416,13 +441,13 @@ async fn run_bridge(
                                     Ok(Ok(p)) => match prefetcher.sync_queue(&mpv, &iface, &p.entries).await {
                                         Ok((0, 0)) => {}
                                         Ok((added, removed)) => eprintln!("ytm-lite: cola actualizada: +{added} −{removed}"),
-                                        Err(e) => eprintln!("ytm-lite: actualizar cola: {e}"),
+                                        Err(e) => log::error(&format!("actualizar cola: {e}")),
                                     },
-                                    Ok(Err(e)) => eprintln!("ytm-lite: releer la lista: {e}"),
-                                    Err(e) => eprintln!("ytm-lite: releer la lista: {e}"),
+                                    Ok(Err(e)) => log::error(&format!("releer la lista: {e}")),
+                                    Err(e) => log::error(&format!("releer la lista: {e}")),
                                 }
                                 if let Err(e) = warm::prepare(&id, false, exclude.as_deref()).await {
-                                    eprintln!("ytm-lite: canción de arranque: {e}");
+                                    log::error(&format!("canción de arranque: {e}"));
                                 }
                             });
                         }
@@ -433,7 +458,7 @@ async fn run_bridge(
                             || (name == "pause" && data == &json!(false));
                     }
                     if let Err(e) = mpris::handle_event(&iface, &mpv, ev).await {
-                        eprintln!("ytm-lite: error de D-Bus: {e}");
+                        log::error(&format!("error de D-Bus: {e}"));
                     }
                     if wants_prefetch && started {
                         prefetcher.spawn(mpv.clone(), iface.clone());
