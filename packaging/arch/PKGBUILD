@@ -1,0 +1,76 @@
+# Paquete de Arch para ytm-lite. Uso, desde esta carpeta:
+#
+#   makepkg -si
+#
+# Compila lo que tenga commit en el repositorio donde está este archivo (no los cambios sin
+# guardar) y lo instala con pacman. La versión sale de `git describe`: 0.1.0alpha3 justo en el
+# tag v0.1.0-alpha.3 y 0.1.0alpha3.r2.gabc1234 dos commits después.
+
+pkgname=ytm-lite
+pkgver=0.1.0alpha3
+pkgrel=1
+pkgdesc='Reproductor ultraligero de listas de YouTube Music: mpv + puente MPRIS para KDE/GNOME'
+arch=('x86_64')
+url='https://github.com/MephF/ytm-lite'
+# Todavía sin licencia elegida.
+license=('LicenseRef-unknown')
+depends=(
+  'curl'
+  'fontconfig'
+  'freetype2'
+  'glibc'
+  'hicolor-icon-theme'
+  'libgcc'
+  'libxkbcommon'
+  'mpv'
+  'wayland'
+  'yt-dlp'
+)
+makedepends=('cargo' 'git')
+optdepends=(
+  'deno: yt-dlp lo usa para descifrar las URL de YouTube (recomendado)'
+  'ffmpeg: recortar las imágenes personalizadas de las listas'
+  'kdialog: diálogos de la ventana (renombrar, elegir imagen, eliminar)'
+  'libnotify: notificaciones al reproducir y detener'
+)
+# El repositorio es privado: se clona la copia local en vez de GitHub.
+source=("$pkgname::git+file://$(git -C "$startdir" rev-parse --show-toplevel)")
+sha256sums=('SKIP')
+
+# Sin esto, el binario guarda la ruta de la carpeta de compilación (código que genera Slint).
+_env() {
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$srcdir=/build"
+}
+
+pkgver() {
+  cd "$pkgname"
+  git describe --tags | sed -E 's/^v//; s/-(alpha|beta|rc)\./\1/; s/-([0-9]+)-g/.r\1.g/'
+}
+
+prepare() {
+  cd "$pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$pkgname"
+  _env
+  cargo build --frozen --release
+}
+
+check() {
+  cd "$pkgname"
+  _env
+  cargo test --frozen --release --lib
+}
+
+package() {
+  cd "$pkgname"
+  install -Dm755 target/release/ytm-lite target/release/ytm-lite-gui -t "$pkgdir/usr/bin/"
+  install -Dm644 assets/ytm-lite-gui.desktop -t "$pkgdir/usr/share/applications/"
+  install -Dm644 assets/ytm-lite.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps/"
+  install -Dm644 README.md -t "$pkgdir/usr/share/doc/$pkgname/"
+}

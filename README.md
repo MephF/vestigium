@@ -30,7 +30,27 @@ Las listas se guardan en `~/.config/ytm-lite/playlists.json`; las portadas en
 sudo pacman -S mpv yt-dlp libnotify ffmpeg kdialog rust
 ```
 
-## Compilar e instalar
+## Instalar con pacman (Arch, CachyOS…)
+
+```sh
+cd packaging/arch
+makepkg -si
+```
+
+Compila lo que tenga commit en el repositorio (no los cambios sin guardar), pasa los tests y
+lo instala como paquete `ytm-lite`: binarios en `/usr/bin`, lanzador e icono del sistema.
+Para actualizar, `git pull` y otra vez `makepkg -si`; para quitarlo, `sudo pacman -R ytm-lite`.
+Cada release trae también el paquete ya compilado (`sudo pacman -U ytm-lite-*.pkg.tar.zst`).
+
+Si antes lo instalaste a mano, borra esa copia: `~/.local/bin` va antes que `/usr/bin` en el
+`PATH` y el lanzador de `~/.local/share/applications` tapa al del paquete.
+
+```sh
+rm ~/.local/bin/ytm-lite ~/.local/bin/ytm-lite-gui ~/.local/share/applications/ytm-lite-gui.desktop
+```
+
+## Compilar e instalar a mano
+
 
 ```sh
 cargo build --release
