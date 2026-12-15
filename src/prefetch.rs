@@ -48,7 +48,7 @@ fn quote(value: &str) -> String {
 /// pone un anuncio de ~6 s; a `visionos` ninguno, así que su URL sirve al instante y además se
 /// extrae en la mitad de tiempo (~2 s). Si `visionos` deja de funcionar se usa el de por
 /// defecto, respetando la espera que informa yt-dlp en `available_at`.
-const CLIENTS: &[Option<&str>] = &[Some("visionos"), None];
+pub const CLIENTS: &[Option<&str>] = &[Some("visionos"), None];
 
 /// Canción resuelta: URL directa de audio y sus datos.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -131,7 +131,8 @@ pub async fn resolve(url: &str) -> Result<Stream, ResolveError> {
     Err(last.expect("CLIENTS no está vacío"))
 }
 
-async fn resolve_with(url: &str, client: Option<&str>) -> Result<Stream, ResolveError> {
+/// Como [`resolve`], pero solo con un cliente (`None`: el de por defecto de yt-dlp).
+pub async fn resolve_with(url: &str, client: Option<&str>) -> Result<Stream, ResolveError> {
     let other = |message: String| ResolveError { unavailable: false, message };
     let mut cmd = Command::new("yt-dlp");
     cmd.args(["-J", "--no-playlist", "--no-warnings", "-f", "bestaudio"]);

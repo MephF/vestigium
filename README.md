@@ -50,6 +50,7 @@ ytm-lite toggle <url> [--name <texto>] [--icon <ruta>] [--desktop <id>] [--no-sh
 ytm-lite play <url> ...   # reproduce, reemplazando lo que suene
 ytm-lite stop | pause | next | prev | status
 ytm-lite log [<n>]         # últimos errores registrados
+ytm-lite doctor            # comprueba programas, versión de yt-dlp y que YouTube sirva el audio
 ytm-lite add <url> [--name <texto>] | list | remove <id>
 ```
 
@@ -69,6 +70,15 @@ Categories=AudioVideo;Audio;
 
 `--desktop` debe coincidir con el nombre del archivo `.desktop` (sin extensión): KDE lo usa
 para mostrar el icono del reproductor.
+
+### Si algo no suena
+
+`ytm-lite doctor` revisa que estén mpv, yt-dlp, deno, curl, ffmpeg, notify-send y kdialog;
+que yt-dlp tenga menos de 30 días (YouTube cambia a menudo y un yt-dlp viejo es la causa más
+común de fallos); que mpv acepte las opciones de ahorro de memoria; que haya D-Bus; y, con una
+canción de tus listas, que YouTube entregue de verdad el audio con el cliente `visionos` (o con
+el de por defecto si ese falla). Termina con error si algo impide reproducir. Los errores de
+cada sesión quedan en el registro (`ytm-lite log`).
 
 ## Detalles
 

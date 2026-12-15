@@ -6,11 +6,13 @@
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::Path;
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
+use tokio::process::Command;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::{Mutex, mpsc, oneshot};
 
@@ -123,4 +125,46 @@ async fn read_loop(read: OwnedReadHalf, pending: Pending, tx: mpsc::UnboundedSen
         }
     }
     let _ = tx.send(Event::Shutdown);
+}
+
+/// Scripts Lua que trae mpv integrados (interfaz en pantalla, consola, estadísticas…): sin
+/// ventana no sirven y ocupan ~7 MB. El de yt-dlp (ytdl_hook) no se toca: hace falta.
+const LEAN_OPTIONS: &[&str] = &[
+    "osc",
+    "load-stats-overlay",
+    "load-console",
+    "load-select",
+    "load-auto-profiles",
+    "load-commands",
+    "load-positioning",
+    "load-context-menu",
+];
+
+/// `--<opción>=no` para las de [`LEAN_OPTIONS`] que admite el mpv instalado. mpv se niega a
+/// arrancar con una opción desconocida, así que si una versión futura renombra alguna,
+/// simplemente se deja de pasar (un poco más de RAM, pero la música sigue sonando).
+pub async fn lean_options() -> Vec<String> {
+    let known = known_options().await;
+    LEAN_OPTIONS.iter().filter(|o| known.contains(**o)).map(|o| format!("--{o}=no")).collect()
+}
+
+/// Las de [`LEAN_OPTIONS`] que el mpv instalado no reconoce (para `ytm-lite doctor`).
+pub async fn unknown_lean_options() -> Vec<&'static str> {
+    let known = known_options().await;
+    LEAN_OPTIONS.iter().copied().filter(|o| !known.contains(*o)).collect()
+}
+
+async fn known_options() -> std::collections::HashSet<String> {
+    let known = Command::new("mpv")
+        .arg("--list-options")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .await
+        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+        .unwrap_or_default();
+    known
+        .lines()
+        .filter_map(|l| Some(l.trim_start().strip_prefix("--")?.split_whitespace().next()?.to_owned()))
+        .collect()
 }
