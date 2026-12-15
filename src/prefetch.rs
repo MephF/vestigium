@@ -1,0 +1,356 @@
+//! Precarga de la siguiente canción.
+//!
+//! Sin esto, mpv llama a yt-dlp al empezar cada canción (~4 s de silencio). Aquí se resuelve
+//! la URL de audio de la *siguiente* mientras suena la actual y se cambia en la cola de mpv
+//! por la URL directa de googlevideo, que mpv abre en ~0,4 s.
+
+use crate::mpris::{Player, Resolved};
+use crate::mpv::Mpv;
+use serde_json::{Value, json};
+use std::collections::HashSet;
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+use tokio::process::Command;
+use zbus::object_server::InterfaceRef;
+
+/// Si a la URL precargada le queda menos que esto, se vuelve a resolver (caducan a las ~6 h).
+const MIN_VALIDITY_SECS: u64 = 45 * 60;
+
+#[derive(Clone, Default)]
+pub struct Prefetcher {
+    in_flight: Arc<Mutex<HashSet<String>>>,
+    /// Solo una precarga a la vez puede modificar la cola de mpv.
+    queue_lock: Arc<tokio::sync::Mutex<()>>,
+}
+
+pub fn now() -> u64 {
+    now_ms() / 1000
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+fn is_youtube(url: &str) -> bool {
+    url.contains("youtube.com/watch?") || url.contains("youtu.be/")
+}
+
+/// Valor de opción de mpv a prueba de comas y comillas: `%longitud%texto`.
+fn quote(value: &str) -> String {
+    format!("%{}%{value}", value.len())
+}
+
+/// Clientes de YouTube con los que se pide el audio, en orden.
+///
+/// YouTube no entrega el audio hasta que habría terminado el anuncio previo al video
+/// (antes de eso, googlevideo responde 403). Al cliente por defecto de yt-dlp (`tv_samsung`) le
+/// pone un anuncio de ~6 s; a `visionos` ninguno, así que su URL sirve al instante y además se
+/// extrae en la mitad de tiempo (~2 s). Si `visionos` deja de funcionar se usa el de por
+/// defecto, respetando la espera que informa yt-dlp en `available_at`.
+const CLIENTS: &[Option<&str>] = &[Some("visionos"), None];
+
+/// Canción resuelta: URL directa de audio y sus datos.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Stream {
+    pub direct_url: String,
+    pub user_agent: Option<String>,
+    pub title: String,
+    pub info: Resolved,
+    /// Tamaño de trozo que pide YouTube para las peticiones HTTP (lo informa yt-dlp).
+    #[serde(default)]
+    pub chunk_size: Option<u64>,
+    /// Desde cuándo YouTube acepta la URL (ms Unix): fin del anuncio previo, si lo hay.
+    #[serde(default)]
+    pub ready_at_ms: u64,
+}
+
+impl Stream {
+    /// Opciones por archivo para `loadfile`: título, User-Agent y tamaño de trozo, igual que
+    /// los pone el ytdl_hook oficial de mpv.
+    pub fn file_options(&self) -> String {
+        let mut options = format!("force-media-title={}", quote(&self.title));
+        if let Some(ua) = &self.user_agent {
+            options.push_str(&format!(",user-agent={}", quote(ua)));
+        }
+        if let Some(size) = self.chunk_size {
+            options.push_str(&format!(",curl-max-request-size={size}"));
+        }
+        options
+    }
+
+    /// Espera a que YouTube acepte la URL (solo hace falta si hubo anuncio previo).
+    pub async fn wait_ready(&self) {
+        let now = now_ms();
+        if self.ready_at_ms > now {
+            tokio::time::sleep(std::time::Duration::from_millis(self.ready_at_ms - now)).await;
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct ResolveError {
+    /// El video ya no existe, es privado o está bloqueado: no tiene sentido reintentarlo.
+    pub unavailable: bool,
+    pub message: String,
+}
+
+impl From<ResolveError> for String {
+    fn from(e: ResolveError) -> String {
+        e.message
+    }
+}
+
+fn is_unavailable(stderr: &str) -> bool {
+    // Ojo: «Requested format is not available» NO cuenta: es un problema del cliente y se
+    // reintenta con el siguiente.
+    let stderr = stderr.to_lowercase();
+    [
+        "video is unavailable",
+        "video unavailable",
+        "private video",
+        "has been removed",
+        "video is not available",
+        "members-only",
+        "not available in your country",
+    ]
+    .iter()
+    .any(|k| stderr.contains(k))
+}
+
+/// Pregunta a yt-dlp la URL directa de audio de un video (~2 s).
+pub async fn resolve(url: &str) -> Result<Stream, ResolveError> {
+    let mut last = None;
+    for client in CLIENTS {
+        match resolve_with(url, *client).await {
+            Ok(stream) => return Ok(stream),
+            Err(e) if e.unavailable => return Err(e),
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(last.expect("CLIENTS no está vacío"))
+}
+
+async fn resolve_with(url: &str, client: Option<&str>) -> Result<Stream, ResolveError> {
+    let other = |message: String| ResolveError { unavailable: false, message };
+    let mut cmd = Command::new("yt-dlp");
+    cmd.args(["-J", "--no-playlist", "--no-warnings", "-f", "bestaudio"]);
+    if let Some(client) = client {
+        cmd.args(["--extractor-args", &format!("youtube:player_client={client}")]);
+    }
+    let out = cmd
+        .arg(url)
+        .stdin(Stdio::null())
+        .output()
+        .await
+        .map_err(|e| other(format!("no se pudo ejecutar yt-dlp: {e}")))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let line = stderr.lines().rfind(|l| l.contains("ERROR")).unwrap_or("error desconocido");
+        return Err(ResolveError {
+            unavailable: is_unavailable(&stderr),
+            message: format!("yt-dlp ({}): {line}", client.unwrap_or("por defecto")),
+        });
+    }
+    let v: Value = serde_json::from_slice(&out.stdout).map_err(|e| other(e.to_string()))?;
+    let direct_url = v["url"].as_str().ok_or_else(|| other("yt-dlp no devolvió una URL de audio".into()))?.to_owned();
+    let expires = direct_url
+        .split(['?', '&'])
+        .find_map(|kv| kv.strip_prefix("expire="))
+        .and_then(|e| e.parse().ok())
+        .unwrap_or(now() + 3600);
+    let artist = ["artist", "uploader", "channel"]
+        .iter()
+        .find_map(|k| v[k].as_str())
+        .map(|a| a.trim_end_matches(" - Topic").to_owned());
+    Ok(Stream {
+        chunk_size: v["downloader_options"]["http_chunk_size"].as_u64(),
+        // Sin `available_at` (yt-dlp antiguo) se deja un margen prudente.
+        ready_at_ms: v["available_at"].as_u64().map(|s| s * 1000).unwrap_or(now_ms() + 3000),
+        user_agent: v["http_headers"]["User-Agent"].as_str().map(str::to_owned),
+        title: v["title"].as_str().unwrap_or_default().to_owned(),
+        info: Resolved {
+            id: v["id"].as_str().unwrap_or_default().to_owned(),
+            original: url.to_owned(),
+            artist,
+            expires,
+        },
+        direct_url,
+    })
+}
+
+/// Posición de una entrada en la cola de mpv y si es la que suena.
+fn find_entry(playlist: &Value, filename: &str) -> Option<(usize, bool)> {
+    let index = playlist.as_array()?.iter().position(|it| it["filename"].as_str() == Some(filename))?;
+    Some((index, playlist[index]["current"].as_bool() == Some(true)))
+}
+
+impl Prefetcher {
+    async fn swap(&self, mpv: &Mpv, iface: &InterfaceRef<Player>, entry: &str, original: &str) -> Result<(), String> {
+        let stream = match resolve(original).await {
+            Ok(stream) => stream,
+            Err(e) if e.unavailable => {
+                // Borrado o privado: se quita de la cola para que no haya silencio al llegar a él.
+                let _guard = self.queue_lock.lock().await;
+                if let Some((index, false)) = find_entry(&mpv.get("playlist").await?, entry) {
+                    mpv.command(json!(["playlist-remove", index])).await?;
+                }
+                return Err(format!("quitada de la cola ({})", e.message));
+            }
+            Err(e) => return Err(e.into()),
+        };
+        // Hasta que la URL sea válida, la entrada original sigue en la cola: si el usuario salta
+        // a ella en ese momento, mpv la resuelve por su cuenta (lento, pero no falla).
+        stream.wait_ready().await;
+
+        let _guard = self.queue_lock.lock().await;
+        // La cola pudo cambiar mientras yt-dlp trabajaba (siguiente, aleatorio, otra precarga):
+        // se busca dónde está la entrada ahora.
+        let Some((index, playing)) = find_entry(&mpv.get("playlist").await?, entry) else {
+            return Ok(());
+        };
+        if playing {
+            return Ok(()); // ya está sonando: no se toca
+        }
+
+        let options = stream.file_options();
+        iface.get_mut().await.state.resolved.insert(stream.direct_url.clone(), stream.info);
+        mpv.command(json!(["loadfile", stream.direct_url, "insert-at", index, options])).await?;
+        // La entrada original quedó justo debajo.
+        if mpv.get(&format!("playlist/{}/filename", index + 1)).await?.as_str() == Some(entry) {
+            mpv.command(json!(["playlist-remove", index + 1])).await?;
+        }
+        Ok(())
+    }
+
+    /// Ajusta la cola en vivo a la lista actual de YouTube: quita las canciones que ya no están
+    /// y mete las nuevas en posiciones al azar después de la actual. Devuelve (añadidas, quitadas).
+    pub async fn sync_queue(
+        &self,
+        mpv: &Mpv,
+        iface: &InterfaceRef<Player>,
+        entries: &[String],
+    ) -> Result<(usize, usize), String> {
+        let _guard = self.queue_lock.lock().await;
+        let playlist = mpv.get("playlist").await?;
+        let items = playlist.as_array().cloned().unwrap_or_default();
+
+        // ID de video de cada entrada (las precargadas son URLs de googlevideo).
+        let present: Vec<(usize, Option<String>, bool)> = {
+            let player = iface.get().await;
+            items
+                .iter()
+                .enumerate()
+                .map(|(i, it)| {
+                    let file = it["filename"].as_str().unwrap_or_default();
+                    let id = player.state.resolved.get(file).map(|r| r.id.clone()).or_else(|| crate::store::video_id(file));
+                    (i, id, it["current"].as_bool() == Some(true))
+                })
+                .collect()
+        };
+        let wanted: HashSet<&str> = entries.iter().map(String::as_str).collect();
+        if wanted.is_empty() {
+            return Ok((0, 0)); // por si YouTube devolvió la lista vacía por un error
+        }
+
+        // Quitar de abajo hacia arriba para no desplazar los índices pendientes.
+        let mut removed = 0;
+        for (index, id, current) in present.iter().rev() {
+            if let Some(id) = id
+                && !wanted.contains(id.as_str())
+                && !current
+            {
+                mpv.command(json!(["playlist-remove", index])).await?;
+                removed += 1;
+            }
+        }
+
+        let have: HashSet<&str> = present.iter().filter_map(|(_, id, _)| id.as_deref()).collect();
+        let mut added = 0;
+        for id in entries.iter().filter(|id| !have.contains(id.as_str())) {
+            let pos = mpv.get("playlist-pos").await?.as_i64().unwrap_or(0).max(0) as usize;
+            let count = mpv.get("playlist-count").await?.as_i64().unwrap_or(0).max(0) as usize;
+            let index = pos + 1 + crate::warm::random_below(count.saturating_sub(pos));
+            mpv.command(json!(["loadfile", crate::store::watch_url(id), "insert-at", index])).await?;
+            added += 1;
+        }
+        Ok((added, removed))
+    }
+
+    /// Lanza la precarga en segundo plano (no bloquea el bucle de eventos).
+    pub fn spawn(&self, mpv: Mpv, iface: InterfaceRef<Player>) {
+        let me = self.clone();
+        tokio::spawn(async move {
+            if let Err(e) = me.run(&mpv, &iface).await {
+                eprintln!("ytm-lite: precarga: {e}");
+            }
+        });
+    }
+
+    async fn run(&self, mpv: &Mpv, iface: &InterfaceRef<Player>) -> Result<(), String> {
+        // En paralelo: cada una tarda ~4 s en resolverse más 3 s de espera; en fila serían ~14 s.
+        let (next, after) = tokio::join!(self.prefetch_at(mpv, iface, 1), self.prefetch_at(mpv, iface, 2));
+        next.and(after)
+    }
+
+    async fn prefetch_at(&self, mpv: &Mpv, iface: &InterfaceRef<Player>, offset: i64) -> Result<(), String> {
+        let pos = mpv.get("playlist-pos").await?.as_i64().unwrap_or(-1);
+        let count = mpv.get("playlist-count").await?.as_i64().unwrap_or(0);
+        if pos < 0 || count <= offset {
+            return Ok(());
+        }
+        let looping = mpv.get("loop-playlist").await.is_ok_and(|v| v != json!(false) && v != json!("no"));
+        let next = match pos + offset {
+            n if n < count => n,
+            n if looping => n % count,
+            _ => return Ok(()),
+        };
+
+        let key = format!("playlist/{next}/filename");
+        let entry = mpv.get(&key).await?.as_str().ok_or("entrada sin nombre")?.to_owned();
+        let original = {
+            let player = iface.get().await;
+            match player.state.resolved.get(&entry) {
+                Some(r) if r.expires > now() + MIN_VALIDITY_SECS => return Ok(()),
+                Some(r) => r.original.clone(), // precargada pero a punto de caducar
+                None if is_youtube(&entry) => entry.clone(),
+                None => return Ok(()),
+            }
+        };
+
+        if !self.in_flight.lock().unwrap().insert(original.clone()) {
+            return Ok(()); // ya se está resolviendo
+        }
+        let result = self.swap(mpv, iface, &entry, &original).await;
+        self.in_flight.lock().unwrap().remove(&original);
+        result
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quote_usa_longitud_en_bytes() {
+        assert_eq!(quote("a,b"), "%3%a,b");
+        assert_eq!(quote("Rita Payés"), "%11%Rita Payés");
+    }
+
+    #[test]
+    fn distingue_videos_no_disponibles() {
+        assert!(is_unavailable("ERROR: [youtube] fakeVideo01: This video is unavailable"));
+        assert!(is_unavailable("ERROR: [youtube] abc: Private video. Sign in if you've been granted access"));
+        assert!(is_unavailable("ERROR: [youtube] abc: Video unavailable. This video has been removed by the uploader"));
+        assert!(!is_unavailable("ERROR: [youtube] abc: Requested format is not available. Use --list-formats"));
+        assert!(!is_unavailable("ERROR: [youtube] abc: Unable to download API page: HTTP Error 503"));
+    }
+
+    #[test]
+    fn reconoce_enlaces_de_youtube() {
+        assert!(is_youtube("https://music.youtube.com/watch?v=abc"));
+        assert!(is_youtube("https://youtu.be/abc"));
+        assert!(!is_youtube("https://rr3---sn.googlevideo.com/videoplayback?expire=1"));
+    }
+}

@@ -3,4 +3,6 @@
 pub mod instance;
 pub mod mpris;
 pub mod mpv;
+pub mod prefetch;
 pub mod store;
+pub mod warm;
