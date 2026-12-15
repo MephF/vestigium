@@ -61,11 +61,11 @@ pub fn ytdlp_age_days(version: &str, today: i64) -> Option<i64> {
 /// Aviso para la ventana si yt-dlp falta o está desactualizado. Tarda ~0,3 s (arranca Python).
 pub fn ytdlp_warning() -> Option<String> {
     let Some(version) = ytdlp_version() else {
-        return Some("No se encontró yt-dlp: sin él no suena nada. Instálalo (sudo pacman -S yt-dlp).".into());
+        return Some("No se encontró yt-dlp: sin él no suena nada. Instálalo: sudo pacman -S yt-dlp".into());
     };
     let age = ytdlp_age_days(&version, today())?;
     (age > YTDLP_MAX_AGE_DAYS).then(|| {
-        format!("yt-dlp tiene {age} días ({version}). Si las canciones fallan, actualízalo (sudo pacman -Syu yt-dlp).")
+        format!("yt-dlp tiene {age} días. Si algo falla, actualízalo: sudo pacman -Syu yt-dlp")
     })
 }
 

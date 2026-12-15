@@ -80,6 +80,8 @@ canción de tus listas, que YouTube entregue de verdad el audio con el cliente `
 el de por defecto si ese falla). Termina con error si algo impide reproducir. Los errores de
 cada sesión quedan en el registro (`ytm-lite log`).
 
+La ventana también avisa al abrirse si yt-dlp tiene más de 30 días o no está instalado.
+
 ## Detalles
 
 - Una sola instancia a la vez; el estado vive en `$XDG_RUNTIME_DIR/ytm-lite/`.

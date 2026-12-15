@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 use ytm_lite::store::{self, Playlist};
-use ytm_lite::{instance, log};
+use ytm_lite::{doctor, instance, log};
 
 /// Nombre del .desktop de la ventana: KDE lo usa como icono del reproductor en el widget.
 const DESKTOP_ID: &str = "ytm-lite-gui";
@@ -177,6 +177,15 @@ fn main() -> Result<(), slint::PlatformError> {
     // Las canciones de arranque caducan a las ~6 h: al abrir la ventana se renuevan en segundo
     // plano, para que ▶ suene al instante.
     run_engine(["warm"]);
+    // Un yt-dlp viejo es la causa más común de que nada suene: se avisa al abrir. No pisa un
+    // mensaje que haya aparecido mientras tanto (p. ej. al añadir una lista).
+    background(&ui, doctor::ytdlp_warning, |ui, warning| {
+        if let Some(warning) = warning
+            && ui.get_message().is_empty()
+        {
+            show(ui, &warning, true);
+        }
+    });
 
     ui.on_add({
         let weak = ui.as_weak();
