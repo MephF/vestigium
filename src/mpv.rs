@@ -104,15 +104,15 @@ async fn read_loop(read: OwnedReadHalf, pending: Pending, tx: mpsc::UnboundedSen
                 _ => continue,
             };
             let _ = tx.send(ev);
-        } else if let Some(id) = msg.get("request_id").and_then(Value::as_u64) {
-            if let Some(waiter) = pending.lock().unwrap().remove(&id) {
-                let reply = if msg["error"] == "success" {
-                    Ok(msg.get("data").cloned().unwrap_or(Value::Null))
-                } else {
-                    Err(msg["error"].as_str().unwrap_or("error desconocido").to_owned())
-                };
-                let _ = waiter.send(reply);
-            }
+        } else if let Some(id) = msg.get("request_id").and_then(Value::as_u64)
+            && let Some(waiter) = pending.lock().unwrap().remove(&id)
+        {
+            let reply = if msg["error"] == "success" {
+                Ok(msg.get("data").cloned().unwrap_or(Value::Null))
+            } else {
+                Err(msg["error"].as_str().unwrap_or("error desconocido").to_owned())
+            };
+            let _ = waiter.send(reply);
         }
     }
     let _ = tx.send(Event::Shutdown);
