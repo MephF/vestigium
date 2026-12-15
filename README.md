@@ -2,7 +2,8 @@
 
 Reproductor ultraligero de listas de YouTube Music para Linux.
 
-- **mpv + yt-dlp** reproducen solo el audio, con una caché limitada a 16 MiB.
+- **mpv + yt-dlp** reproducen solo el audio, con una caché limitada a 4 MiB (~60 MB de RAM
+  estables, ver «Uso continuo»).
 - **ytm-lite** (Rust, ~5–7 MB de RAM) controla mpv por IPC y lo publica en D-Bus como
   reproductor **MPRIS**. Así KDE Plasma o GNOME muestran título, artista, portada y controles,
   y funcionan las teclas multimedia.
@@ -101,6 +102,26 @@ respetando `available_at`.
 **Cambios en la lista.** Al empezar a sonar, el motor vuelve a leer la lista de YouTube y ajusta
 la cola en vivo: mete las canciones nuevas en posiciones al azar y quita las que ya no están.
 Si llega a un video borrado o privado, la precarga lo saca de la cola antes de que suene.
+
+## Uso continuo
+
+Está pensado para dejarlo sonando sin límite de tiempo, sin que la memoria crezca:
+
+- **mpv**: caché de 4 MiB hacia adelante y 1 MiB hacia atrás, sin los scripts Lua integrados
+  (interfaz en pantalla, consola…) y con `MALLOC_ARENA_MAX=2` para que glibc no acumule
+  memoria entre canciones. Las opciones que el mpv instalado no reconozca no se pasan, para que
+  un cambio de versión no impida arrancar.
+- **Motor**: los datos de las URL caducadas o quitadas de la cola se descartan; la anterior se
+  renueva tras una pausa larga para que «Anterior» siga funcionando.
+
+Prueba de resistencia (40 min, cambio de canción cada 30 s, 80 canciones):
+
+| | v0.1.0-alpha.1 | v0.1.0-alpha.2 |
+|---|---|---|
+| mpv al arrancar | 56 MB | 38 MB |
+| mpv a los 40 min | 235 MB | 61 MB (estable desde el minuto 25) |
+| Motor | 4,9 MB | 4,8 MB |
+| Errores | 0 | 0 |
 
 ## Ideas para más adelante
 
