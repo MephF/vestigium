@@ -214,6 +214,36 @@ fn build_queue(opts: &Opts) -> Option<Queue> {
     Some(Queue { list_id, first, urls })
 }
 
+/// Scripts Lua que trae mpv integrados (interfaz en pantalla, consola, estadísticas…): sin
+/// ventana no sirven y ocupan ~7 MB. El de yt-dlp (ytdl_hook) no se toca: hace falta.
+const LEAN_OPTIONS: &[&str] = &[
+    "osc",
+    "load-stats-overlay",
+    "load-console",
+    "load-select",
+    "load-auto-profiles",
+    "load-commands",
+    "load-positioning",
+    "load-context-menu",
+];
+
+/// `--<opción>=no` para las de [`LEAN_OPTIONS`] que admite el mpv instalado. mpv se niega a
+/// arrancar con una opción desconocida, así que si una versión futura renombra alguna,
+/// simplemente se deja de pasar (un poco más de RAM, pero la música sigue sonando).
+async fn lean_options() -> Vec<String> {
+    let known = Command::new("mpv")
+        .arg("--list-options")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .await
+        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+        .unwrap_or_default();
+    let known: std::collections::HashSet<&str> =
+        known.lines().filter_map(|l| l.trim_start().strip_prefix("--")?.split_whitespace().next()).collect();
+    LEAN_OPTIONS.iter().filter(|o| known.contains(*o)).map(|o| format!("--{o}=no")).collect()
+}
+
 async fn play(paths: &instance::Paths, opts: Opts, toggle: bool) -> Result<(), String> {
     if let Some(r) = instance::running(paths) {
         instance::stop(paths).await;
@@ -235,10 +265,15 @@ async fn play(paths: &instance::Paths, opts: Opts, toggle: bool) -> Result<(), S
         "--load-scripts=no",
         "--ytdl-format=bestaudio",
         "--loop-playlist=inf",
-        // Caché pequeña: por defecto mpv guarda hasta 150 MiB del stream en RAM.
-        "--demuxer-max-bytes=16MiB",
-        "--demuxer-max-back-bytes=4MiB",
+        // Caché pequeña: por defecto mpv guarda hasta 150 MiB del stream en RAM. 4 MiB son ~4 min
+        // de audio (de sobra: googlevideo sirve a varios MB/s) y 1 MiB permite retroceder ~1 min.
+        "--demuxer-max-bytes=4MiB",
+        "--demuxer-max-back-bytes=1MiB",
     ])
+    .args(lean_options().await)
+    // Pocas zonas de memoria de glibc: evita que mpv acumule RAM sin devolverla tras muchas
+    // horas (por defecto crea hasta 8 por núcleo, una por hilo que reserva memoria).
+    .env("MALLOC_ARENA_MAX", "2")
     .arg(format!("--input-ipc-server={}", paths.socket.display()))
     .args(&opts.mpv_args);
     if queue.is_some() {
