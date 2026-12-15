@@ -1,0 +1,279 @@
+//! Listas guardadas: `~/.config/ytm-lite/playlists.json` y portadas en `~/.cache/ytm-lite/covers/`.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Playlist {
+    /// ID de YouTube (parámetro `list=`).
+    pub id: String,
+    pub url: String,
+    pub name: String,
+    #[serde(default)]
+    pub count: Option<u32>,
+    /// Imagen elegida por el usuario (ya recortada a 256x256). Si no hay, se usa la portada de YouTube.
+    #[serde(default)]
+    pub icon: Option<PathBuf>,
+    /// IDs de los videos de la lista. Con esto el motor arma la cola sin preguntar a YouTube.
+    #[serde(default)]
+    pub entries: Vec<String>,
+}
+
+impl Playlist {
+    /// Imagen a mostrar: la personalizada o la portada descargada de YouTube.
+    pub fn cover(&self) -> Option<PathBuf> {
+        self.icon
+            .clone()
+            .filter(|p| p.exists())
+            .or_else(|| Some(cover_path(&self.id)).filter(|p| p.exists()))
+    }
+}
+
+fn xdg_dir(var: &str, fallback: &str) -> PathBuf {
+    std::env::var_os(var)
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(fallback))
+        .join("ytm-lite")
+}
+
+pub fn cache_dir() -> PathBuf {
+    xdg_dir("XDG_CACHE_HOME", ".cache")
+}
+
+pub fn config_file() -> PathBuf {
+    xdg_dir("XDG_CONFIG_HOME", ".config").join("playlists.json")
+}
+
+/// Portada descargada de YouTube.
+pub fn cover_path(id: &str) -> PathBuf {
+    cache_dir().join("covers").join(format!("{id}.jpg"))
+}
+
+/// Imagen personalizada (copia recortada de la que elija el usuario).
+pub fn icon_path(id: &str) -> PathBuf {
+    xdg_dir("XDG_DATA_HOME", ".local/share").join("icons").join(format!("{id}.png"))
+}
+
+pub fn load() -> Vec<Playlist> {
+    std::fs::read_to_string(config_file())
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+pub fn save(list: &[Playlist]) -> Result<(), String> {
+    let file = config_file();
+    let dir = file.parent().expect("config_file tiene carpeta");
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let tmp = file.with_extension("json.tmp");
+    let json = serde_json::to_string_pretty(list).map_err(|e| e.to_string())?;
+    std::fs::write(&tmp, json).and_then(|_| std::fs::rename(&tmp, &file)).map_err(|e| e.to_string())
+}
+
+/// Extrae el ID de lista de un enlace de YouTube / YouTube Music (`...list=ID...`).
+pub fn list_id(url: &str) -> Option<String> {
+    let url = url.trim();
+    let start = ["?list=", "&list="].iter().find_map(|k| url.find(k).map(|i| i + k.len()))?;
+    let rest = &url[start..];
+    let end = rest
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        .unwrap_or(rest.len());
+    (end > 0).then(|| rest[..end].to_owned())
+}
+
+pub fn playlist_url(id: &str) -> String {
+    format!("https://music.youtube.com/playlist?list={id}")
+}
+
+/// ID del video en un enlace `...watch?v=ID` o `youtu.be/ID`.
+pub fn video_id(url: &str) -> Option<String> {
+    let start = ["?v=", "&v=", "youtu.be/"].iter().find_map(|k| url.find(k).map(|i| i + k.len()))?;
+    let rest = &url[start..];
+    let end = rest
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        .unwrap_or(rest.len());
+    (end > 0).then(|| rest[..end].to_owned())
+}
+
+pub fn watch_url(video_id: &str) -> String {
+    format!("https://music.youtube.com/watch?v={video_id}")
+}
+
+pub struct Info {
+    pub title: String,
+    pub count: Option<u32>,
+    pub thumbnail: Option<String>,
+    pub entries: Vec<String>,
+}
+
+/// Pregunta a yt-dlp el nombre, número de canciones y portada de la lista.
+pub fn fetch_info(url: &str) -> Result<Info, String> {
+    let out = Command::new("yt-dlp")
+        .args(["--flat-playlist", "--dump-single-json", "--no-warnings", url])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("No se pudo ejecutar yt-dlp: {e}"))?;
+    if !out.status.success() {
+        return Err(friendly_error(&String::from_utf8_lossy(&out.stderr)));
+    }
+    let v: Value = serde_json::from_slice(&out.stdout).map_err(|e| format!("Respuesta rara de yt-dlp: {e}"))?;
+
+    let entries = v["entries"].as_array();
+    let count = v["playlist_count"]
+        .as_u64()
+        .or_else(|| entries.map(|e| e.len() as u64))
+        .map(|c| c as u32);
+    let thumbnail = v["thumbnails"]
+        .as_array()
+        .and_then(|t| t.last())
+        .and_then(|t| t["url"].as_str())
+        .map(str::to_owned)
+        .or_else(|| {
+            let id = entries?.first()?["id"].as_str()?;
+            Some(format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"))
+        });
+    Ok(Info {
+        title: v["title"].as_str().unwrap_or("Lista sin nombre").to_owned(),
+        count,
+        thumbnail,
+        entries: entries
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e["id"].as_str().map(str::to_owned))
+            .collect(),
+    })
+}
+
+fn friendly_error(stderr: &str) -> String {
+    let lower = stderr.to_lowercase();
+    if lower.contains("does not exist") {
+        "YouTube dice que esa lista no existe. Revisa que el enlace esté completo.".into()
+    } else if lower.contains("private") {
+        "La lista es privada. Cámbiala a pública o no listada en YouTube Music.".into()
+    } else if lower.contains("unable to download") || lower.contains("network") {
+        "No se pudo conectar con YouTube. Revisa tu conexión.".into()
+    } else {
+        stderr
+            .lines()
+            .rfind(|l| l.contains("ERROR"))
+            .unwrap_or("yt-dlp falló sin explicar por qué")
+            .trim()
+            .to_owned()
+    }
+}
+
+fn download(url: &str, dest: &Path) -> bool {
+    if let Some(dir) = dest.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    Command::new("curl")
+        .args(["-sfL", "-m", "20", "-o"])
+        .arg(dest)
+        .arg(url)
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+/// Recorta al centro en cuadrado y reduce a 256x256 con ffmpeg (las fotos de 4K ocuparían
+/// ~30 MB de RAM decodificadas). Devuelve la ruta nueva.
+pub fn import_image(id: &str, src: &Path) -> Result<PathBuf, String> {
+    let dest = icon_path(id);
+    if let Some(dir) = dest.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let ok = Command::new("ffmpeg")
+        .args(["-loglevel", "error", "-y", "-i"])
+        .arg(src)
+        .args(["-vf", "crop='min(iw,ih)':'min(iw,ih)',scale=256:256", "-frames:v", "1"])
+        .arg(&dest)
+        .stdin(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if ok { Ok(dest) } else { Err("No se pudo convertir la imagen (¿es un formato de imagen válido?)".into()) }
+}
+
+/// Añade una lista a partir de un enlace. Bloquea unos segundos (consulta a YouTube).
+pub fn add(url: &str, name: Option<String>) -> Result<Playlist, String> {
+    let id = list_id(url).ok_or("Ese enlace no es de una lista (le falta «list=…»).")?;
+    if load().iter().any(|p| p.id == id) {
+        return Err("Esa lista ya está guardada.".into());
+    }
+    let url = playlist_url(&id);
+    let info = fetch_info(&url)?;
+    if let Some(thumb) = &info.thumbnail {
+        download(thumb, &cover_path(&id));
+    }
+    let playlist = Playlist {
+        id,
+        url,
+        name: name.unwrap_or(info.title),
+        count: info.count,
+        icon: None,
+        entries: info.entries,
+    };
+
+    // Se vuelve a leer por si cambió mientras se consultaba a YouTube.
+    let mut all = load();
+    all.push(playlist.clone());
+    save(&all)?;
+    Ok(playlist)
+}
+
+/// Vuelve a leer de YouTube las canciones de una lista guardada (por si cambió).
+pub fn refresh(id: &str) -> Result<Playlist, String> {
+    let info = fetch_info(&playlist_url(id))?;
+    let mut updated = None;
+    update(id, |p| {
+        if !info.entries.is_empty() {
+            p.entries = info.entries;
+            p.count = info.count;
+        }
+        updated = Some(p.clone());
+    })?;
+    updated.ok_or_else(|| "La lista ya no existe.".into())
+}
+
+/// Aplica un cambio a una lista guardada y guarda.
+pub fn update(id: &str, change: impl FnOnce(&mut Playlist)) -> Result<(), String> {
+    let mut all = load();
+    let p = all.iter_mut().find(|p| p.id == id).ok_or("La lista ya no existe.")?;
+    change(p);
+    save(&all)
+}
+
+pub fn remove(id: &str) -> Result<Playlist, String> {
+    let mut all = load();
+    let pos = all.iter().position(|p| p.id == id).ok_or("La lista ya no existe.")?;
+    let removed = all.remove(pos);
+    save(&all)?;
+    let _ = std::fs::remove_file(cover_path(id));
+    let _ = std::fs::remove_file(icon_path(id));
+    Ok(removed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::list_id;
+
+    #[test]
+    fn extrae_id_de_lista() {
+        let id = "PLXab0g97CJi8";
+        assert_eq!(list_id(&format!("https://music.youtube.com/playlist?list={id}")).as_deref(), Some(id));
+        assert_eq!(list_id(&format!("https://www.youtube.com/watch?v=abc&list={id}&index=2")).as_deref(), Some(id));
+        assert_eq!(list_id(&format!("  https://music.youtube.com/playlist?list={id}&si=xyz \n")).as_deref(), Some(id));
+        assert_eq!(list_id("https://music.youtube.com/watch?v=abc"), None);
+        assert_eq!(list_id("https://example.com/?blacklist=x"), None);
+    }
+
+    #[test]
+    fn extrae_id_de_video() {
+        use super::video_id;
+        assert_eq!(video_id("https://music.youtube.com/watch?v=ZVEeAxeyAPU").as_deref(), Some("ZVEeAxeyAPU"));
+        assert_eq!(video_id("https://www.youtube.com/watch?list=PL1&v=Fo89b8zAIE4&t=3").as_deref(), Some("Fo89b8zAIE4"));
+        assert_eq!(video_id("https://youtu.be/oLgZo6Qi3Uo").as_deref(), Some("oLgZo6Qi3Uo"));
+        assert_eq!(video_id("https://rr3---sn.googlevideo.com/videoplayback?expire=1&itag=251"), None);
+    }
+}
