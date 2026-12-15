@@ -219,6 +219,9 @@ impl Prefetcher {
         // La entrada original quedó justo debajo.
         if mpv.get(&format!("playlist/{}/filename", index + 1)).await?.as_str() == Some(entry) {
             mpv.command(json!(["playlist-remove", index + 1])).await?;
+            // Si era una URL precargada que caducó, sus datos ya no hacen falta: sin esto el mapa
+            // crecería un poco en cada vuelta a la lista, sin límite.
+            iface.get_mut().await.state.resolved.remove(entry);
         }
         Ok(())
     }
@@ -261,6 +264,9 @@ impl Prefetcher {
                 && !current
             {
                 mpv.command(json!(["playlist-remove", index])).await?;
+                if let Some(file) = items[*index]["filename"].as_str() {
+                    iface.get_mut().await.state.resolved.remove(file);
+                }
                 removed += 1;
             }
         }
