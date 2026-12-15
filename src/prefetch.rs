@@ -294,21 +294,27 @@ impl Prefetcher {
     }
 
     async fn run(&self, mpv: &Mpv, iface: &InterfaceRef<Player>) -> Result<(), String> {
-        // En paralelo: cada una tarda ~4 s en resolverse más 3 s de espera; en fila serían ~14 s.
-        let (next, after) = tokio::join!(self.prefetch_at(mpv, iface, 1), self.prefetch_at(mpv, iface, 2));
-        next.and(after)
+        // En paralelo: cada una tarda ~2-4 s en resolverse; en fila se sumarían. La anterior solo
+        // se renueva si su URL está por caducar (tras una pausa de horas), para que «Anterior»
+        // siga siendo instantáneo; no se resuelve si mpv la abrió por su cuenta.
+        let (prev, next, after) = tokio::join!(
+            self.prefetch_at(mpv, iface, -1),
+            self.prefetch_at(mpv, iface, 1),
+            self.prefetch_at(mpv, iface, 2),
+        );
+        prev.and(next).and(after)
     }
 
     async fn prefetch_at(&self, mpv: &Mpv, iface: &InterfaceRef<Player>, offset: i64) -> Result<(), String> {
         let pos = mpv.get("playlist-pos").await?.as_i64().unwrap_or(-1);
         let count = mpv.get("playlist-count").await?.as_i64().unwrap_or(0);
-        if pos < 0 || count <= offset {
+        if pos < 0 || count <= offset.abs() {
             return Ok(());
         }
         let looping = mpv.get("loop-playlist").await.is_ok_and(|v| v != json!(false) && v != json!("no"));
         let next = match pos + offset {
-            n if n < count => n,
-            n if looping => n % count,
+            n if (0..count).contains(&n) => n,
+            n if looping => n.rem_euclid(count),
             _ => return Ok(()),
         };
 
@@ -319,7 +325,7 @@ impl Prefetcher {
             match player.state.resolved.get(&entry) {
                 Some(r) if r.expires > now() + MIN_VALIDITY_SECS => return Ok(()),
                 Some(r) => r.original.clone(), // precargada pero a punto de caducar
-                None if is_youtube(&entry) => entry.clone(),
+                None if offset > 0 && is_youtube(&entry) => entry.clone(),
                 None => return Ok(()),
             }
         };
