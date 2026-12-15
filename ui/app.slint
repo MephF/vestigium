@@ -1,0 +1,406 @@
+import { LineEdit, Button, ListView } from "std-widgets.slint";
+
+export struct PlaylistItem {
+    id: string,
+    name: string,
+    subtitle: string,
+    cover: image,
+    has-cover: bool,
+    custom-icon: bool,
+    playing: bool,
+}
+
+// Iconos Material (24x24) como paths SVG: no dependen de las fuentes instaladas.
+global Icons {
+    out property <string> play: "M8 5v14l11-7z";
+    out property <string> pause: "M6 19h4V5H6v14zm8-14v14h4V5h-4z";
+    out property <string> stop: "M6 6h12v12H6z";
+    out property <string> next: "M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z";
+    out property <string> prev: "M6 6h2v12H6zm3.5 6l8.5 6V6z";
+    out property <string> more: "M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z";
+    out property <string> note: "M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z";
+}
+
+global Palette {
+    out property <color> bg: #141418;
+    out property <color> surface: #1e1e24;
+    out property <color> popup: #26262d;
+    out property <color> text: #f2f2f5;
+    out property <color> muted: #9a9aa5;
+    out property <color> accent: #ff3b3b;
+    out property <color> accent-hover: #ff5757;
+    out property <color> accent-pressed: #d92f2f;
+    out property <color> ok: #8fd19e;
+    out property <color> error: #ff6b6b;
+}
+
+component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <bool> accent;
+    in property <length> size: 36px;
+    in property <length> icon-size: 20px;
+    callback clicked;
+
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    background: root.accent
+        ? (touch.pressed ? Palette.accent-pressed : touch.has-hover ? Palette.accent-hover : Palette.accent)
+        : (touch.pressed ? #ffffff26 : touch.has-hover ? #ffffff17 : transparent);
+
+    Path {
+        width: root.icon-size;
+        height: root.icon-size;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.icon;
+        fill: Palette.text;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component MenuItem inherits Rectangle {
+    in property <string> text;
+    in property <bool> danger;
+    callback clicked;
+
+    height: 34px;
+    border-radius: 6px;
+    background: touch.has-hover ? #ffffff14 : transparent;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            color: root.danger ? Palette.error : Palette.text;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Cover inherits Rectangle {
+    in property <image> source;
+    in property <bool> has-image;
+    in property <length> size: 56px;
+
+    width: root.size;
+    height: root.size;
+    border-radius: 8px;
+    clip: true;
+    background: #2a2a31;
+
+    if root.has-image: Image {
+        width: 100%;
+        height: 100%;
+        source: root.source;
+        image-fit: cover;
+    }
+    if !root.has-image: Path {
+        width: root.size * 0.45;
+        height: root.size * 0.45;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: Icons.note;
+        fill: Palette.muted;
+    }
+}
+
+component PlaylistRow inherits Rectangle {
+    in property <PlaylistItem> item;
+    callback play();
+    callback rename();
+    callback change-image();
+    callback reset-image();
+    callback remove();
+
+    height: 76px;
+    border-radius: 12px;
+    background: root.item.playing ? #ff3b3b1f : row-touch.has-hover ? #ffffff0d : transparent;
+
+    row-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.play(); }
+    }
+
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 12px;
+
+        Cover {
+            source: root.item.cover;
+            has-image: root.item.has-cover;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.item.name;
+                color: Palette.text;
+                font-size: 15px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                text: root.item.playing ? "Sonando" + (root.item.subtitle != "" ? " · " + root.item.subtitle : "") : root.item.subtitle;
+                color: root.item.playing ? Palette.error : Palette.muted;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: root.item.playing ? Icons.stop : Icons.play;
+                accent: true;
+                clicked => { root.play(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.more;
+                clicked => { menu.show(); }
+            }
+        }
+    }
+
+    menu := PopupWindow {
+        x: root.width - 206px;
+        y: root.height - 10px;
+        width: 196px;
+
+        Rectangle {
+            background: Palette.popup;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: #ffffff1a;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: #00000099;
+
+            VerticalLayout {
+                padding: 6px;
+                MenuItem {
+                    text: "Cambiar nombre…";
+                    clicked => { root.rename(); }
+                }
+                MenuItem {
+                    text: "Cambiar imagen…";
+                    clicked => { root.change-image(); }
+                }
+                if root.item.custom-icon: MenuItem {
+                    text: "Usar portada de YouTube";
+                    clicked => { root.reset-image(); }
+                }
+                MenuItem {
+                    text: "Eliminar";
+                    danger: true;
+                    clicked => { root.remove(); }
+                }
+            }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "YT Music Lite";
+    preferred-width: 520px;
+    preferred-height: 600px;
+    min-width: 380px;
+    min-height: 420px;
+    background: Palette.bg;
+    default-font-size: 14px;
+
+    in property <[PlaylistItem]> playlists;
+    in-out property <string> url-text;
+    in property <bool> busy;
+    in property <string> message;
+    in property <bool> message-is-error;
+
+    in property <bool> now-active;
+    in-out property <string> now-id;
+    in property <string> now-title;
+    in property <string> now-list;
+    in property <bool> now-paused;
+
+    callback add(string);
+    callback play(string);
+    callback rename(string);
+    callback change-image(string);
+    callback reset-image(string);
+    callback remove(string);
+    callback prev();
+    callback play-pause();
+    callback next();
+    callback stop();
+
+    VerticalLayout {
+        // Encabezado: título + campo para pegar el enlace
+        VerticalLayout {
+            padding: 16px;
+            padding-bottom: 10px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                Rectangle {
+                    width: 30px;
+                    height: 30px;
+                    border-radius: 8px;
+                    background: Palette.accent;
+                    Path {
+                        width: 18px;
+                        height: 18px;
+                        viewbox-width: 24;
+                        viewbox-height: 24;
+                        commands: Icons.note;
+                        fill: white;
+                    }
+                }
+                Text {
+                    text: "YT Music Lite";
+                    font-size: 20px;
+                    font-weight: 700;
+                    color: Palette.text;
+                    vertical-alignment: center;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                LineEdit {
+                    placeholder-text: "Pega aquí el enlace de una lista…";
+                    text <=> root.url-text;
+                    enabled: !root.busy;
+                    accepted(text) => { root.add(text); }
+                }
+                Button {
+                    text: root.busy ? "Buscando…" : "Añadir";
+                    primary: true;
+                    enabled: !root.busy && root.url-text != "";
+                    clicked => { root.add(root.url-text); }
+                }
+            }
+
+            if root.message != "": Text {
+                text: root.message;
+                wrap: word-wrap;
+                font-size: 12px;
+                color: root.message-is-error ? Palette.error : Palette.ok;
+            }
+        }
+
+        // Listas guardadas
+        if root.playlists.length == 0: Rectangle {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: center;
+                padding: 32px;
+                spacing: 8px;
+                Text {
+                    text: "Aún no tienes listas";
+                    font-size: 16px;
+                    font-weight: 600;
+                    color: Palette.text;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: "En YouTube Music abre una lista, pulsa Compartir → Copiar enlace y pégalo arriba.";
+                    wrap: word-wrap;
+                    color: Palette.muted;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+        if root.playlists.length > 0: ListView {
+            vertical-stretch: 1;
+            for item in root.playlists: VerticalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                padding-bottom: 4px;
+                PlaylistRow {
+                    item: item;
+                    play => { root.play(item.id); }
+                    rename => { root.rename(item.id); }
+                    change-image => { root.change-image(item.id); }
+                    reset-image => { root.reset-image(item.id); }
+                    remove => { root.remove(item.id); }
+                }
+            }
+        }
+
+        // Barra de lo que está sonando
+        if root.now-active: Rectangle {
+            height: 68px;
+            background: Palette.surface;
+
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 10px;
+                spacing: 4px;
+
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: root.now-title;
+                        color: Palette.text;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.now-list;
+                        color: Palette.muted;
+                        font-size: 12px;
+                        overflow: elide;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: Icons.prev;
+                        clicked => { root.prev(); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: root.now-paused ? Icons.play : Icons.pause;
+                        accent: true;
+                        size: 42px;
+                        icon-size: 24px;
+                        clicked => { root.play-pause(); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: Icons.next;
+                        clicked => { root.next(); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: Icons.stop;
+                        clicked => { root.stop(); }
+                    }
+                }
+            }
+        }
+    }
+}
