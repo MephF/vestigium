@@ -27,6 +27,8 @@ depends=(
   'yt-dlp'
 )
 makedepends=('cargo' 'git')
+# Los binarios ya salen sin símbolos (strip en Cargo.toml): un paquete -debug quedaría vacío.
+options=('!debug')
 optdepends=(
   'deno: yt-dlp lo usa para descifrar las URL de YouTube (recomendado)'
   'ffmpeg: recortar las imágenes personalizadas de las listas'
