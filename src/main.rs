@@ -1,0 +1,419 @@
+//! ytm-lite: reproductor ultraligero de listas de YouTube Music.
+//!
+//! mpv (+ yt-dlp) reproduce el audio; este proceso lo controla por IPC y lo publica en D-Bus
+//! como reproductor MPRIS, así KDE muestra título, portada y controles.
+
+use ytm_lite::mpris::{self, OBSERVED, PATH, Player, Root, State};
+use ytm_lite::prefetch::Stream;
+use ytm_lite::{APP, instance, mpv, prefetch, store, warm};
+use serde_json::{Value, json};
+use std::process::{ExitCode, Stdio};
+use std::time::Duration;
+use tokio::process::Command;
+use tokio::signal::unix::{SignalKind, signal};
+
+const BUS_NAME: &str = "org.mpris.MediaPlayer2.ytm_lite";
+
+const USAGE: &str = "\
+ytm-lite: reproductor ultraligero de listas de YouTube Music
+
+Uso:
+  ytm-lite toggle <url> [opciones]   Reproduce la lista; si ya suena esa misma, la detiene
+  ytm-lite play   <url> [opciones]   Reproduce la lista (reemplaza lo que esté sonando)
+  ytm-lite stop                      Detiene la reproducción
+  ytm-lite pause                     Pausa / reanuda
+  ytm-lite next | prev               Canción siguiente / anterior
+  ytm-lite status                    Muestra qué está sonando
+
+Listas guardadas (las mismas que ve ytm-lite-gui):
+  ytm-lite add <url> [--name <texto>]  Guarda una lista (toma nombre y portada de YouTube)
+  ytm-lite list                        Muestra las listas guardadas
+  ytm-lite remove <id>                 Borra una lista guardada
+  ytm-lite warm [<id>]                 Actualiza la lista y prepara su canción de arranque
+                                       (todas si no hay id)
+
+Opciones:
+  --name <texto>      Nombre de la lista (notificaciones y álbum en el widget)
+  --icon <ruta>       Icono para las notificaciones
+  --desktop <id>      Archivo .desktop sin extensión (KDE usa su icono para el reproductor)
+  --no-shuffle        Reproducir en orden
+  -- <args de mpv>    Argumentos extra para mpv (p. ej. -- --volume=60)
+";
+
+#[derive(Default)]
+struct Opts {
+    url: String,
+    name: String,
+    icon: String,
+    desktop: String,
+    shuffle: bool,
+    mpv_args: Vec<String>,
+}
+
+fn parse_opts(args: &[String]) -> Result<Opts, String> {
+    let mut o = Opts { shuffle: true, ..Opts::default() };
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut value = || it.next().cloned().ok_or(format!("falta el valor de {a}"));
+        match a.as_str() {
+            "--name" => o.name = value()?,
+            "--icon" => o.icon = value()?,
+            "--desktop" => o.desktop = value()?,
+            "--no-shuffle" => o.shuffle = false,
+            "--" => {
+                o.mpv_args.extend(it.by_ref().cloned());
+                break;
+            }
+            s if s.starts_with('-') => return Err(format!("opción desconocida: {s}")),
+            s if o.url.is_empty() => o.url = s.to_owned(),
+            s => return Err(format!("argumento de más: {s}")),
+        }
+    }
+    if o.url.is_empty() {
+        return Err("falta la URL de la lista".into());
+    }
+    if o.name.is_empty() {
+        o.name = APP.into();
+    }
+    if o.icon.is_empty() {
+        o.icon = "multimedia-player".into();
+    }
+    Ok(o)
+}
+
+fn notify(icon: &str, title: &str, body: &str) {
+    let _ = Command::new("notify-send")
+        .args(["-a", APP, "-i", icon, title, body])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let paths = instance::paths();
+
+    let result = match args.first().map(String::as_str) {
+        Some(cmd @ ("play" | "toggle")) => match parse_opts(&args[1..]) {
+            Ok(opts) => play(&paths, opts, cmd == "toggle").await,
+            Err(e) => Err(format!("{e}\n\n{USAGE}")),
+        },
+        Some("stop") => {
+            if !instance::stop(&paths).await {
+                println!("No hay nada sonando.");
+            }
+            Ok(())
+        }
+        Some(cmd @ ("pause" | "next" | "prev")) => {
+            let command = match cmd {
+                "pause" => json!(["cycle", "pause"]),
+                "next" => json!(["playlist-next"]),
+                _ => json!(["playlist-prev"]),
+            };
+            match instance::connect(&paths).await {
+                Some(mpv) => mpv.command(command).await.map(drop),
+                None => Err("No hay nada sonando.".into()),
+            }
+        }
+        Some("status") => status(&paths).await,
+        Some("add") => {
+            let (url, name) = match &args[1..] {
+                [url] => (url, None),
+                [url, flag, name] if flag == "--name" => (url, Some(name.clone())),
+                _ => return fail(USAGE),
+            };
+            store::add(url, name).map(|p| println!("Guardada: {} ({})", p.name, p.id))
+        }
+        Some("list") => {
+            for p in store::load() {
+                let count = p.count.map(|c| format!(" — {c} canciones")).unwrap_or_default();
+                println!("{}  {}{count}", p.id, p.name);
+            }
+            Ok(())
+        }
+        Some("warm") => {
+            let ids: Vec<String> = match args.get(1) {
+                Some(id) => vec![id.clone()],
+                None => store::load().into_iter().map(|p| p.id).collect(),
+            };
+            let mut errors = Vec::new();
+            for id in ids {
+                if let Err(e) = warm::prepare(&id, true, None).await {
+                    errors.push(format!("{id}: {e}"));
+                }
+            }
+            if errors.is_empty() { Ok(()) } else { Err(errors.join("\n")) }
+        }
+        Some("remove") => match args.get(1) {
+            Some(id) => store::remove(id).map(|p| println!("Borrada: {}", p.name)),
+            None => return fail(USAGE),
+        },
+        Some("-h" | "--help" | "help") => {
+            print!("{USAGE}");
+            Ok(())
+        }
+        _ => Err(USAGE.into()),
+    };
+
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => fail(&e),
+    }
+}
+
+fn fail(msg: &str) -> ExitCode {
+    eprintln!("{}", msg.trim_end());
+    ExitCode::FAILURE
+}
+
+async fn status(paths: &instance::Paths) -> Result<(), String> {
+    let Some(r) = instance::running(paths) else {
+        println!("No hay nada sonando.");
+        return Ok(());
+    };
+    let mpv = instance::connect(paths).await.ok_or("No se pudo conectar con mpv")?;
+    let get = |prop| {
+        let mpv = mpv.clone();
+        async move { mpv.get(prop).await.unwrap_or(Value::Null) }
+    };
+    let title = get("media-title").await;
+    let paused = get("pause").await.as_bool().unwrap_or(false);
+    let pos = get("playlist-pos-1").await;
+    let count = get("playlist-count").await;
+    println!("Lista:   {}", r.url);
+    println!("Canción: {} ({pos}/{count})", title.as_str().unwrap_or("?"));
+    println!("Estado:  {}", if paused { "en pausa" } else { "sonando" });
+    Ok(())
+}
+
+/// Cola armada por ytm-lite para una lista guardada (sin esperar a que mpv la expanda).
+struct Queue {
+    list_id: String,
+    /// Canción de arranque ya resuelta: suena al instante.
+    first: Option<Stream>,
+    urls: Vec<String>,
+}
+
+fn build_queue(opts: &Opts) -> Option<Queue> {
+    let list_id = store::list_id(&opts.url)?;
+    let saved = store::load().into_iter().find(|p| p.id == list_id)?;
+    if saved.entries.is_empty() {
+        return None;
+    }
+    let mut ids = saved.entries;
+    let mut first = None;
+    if opts.shuffle {
+        warm::shuffle(&mut ids);
+        first = warm::take(&list_id).filter(|s| ids.contains(&s.info.id));
+        if let Some(f) = &first {
+            ids.retain(|id| *id != f.info.id);
+        }
+    }
+    let urls = ids.iter().map(|id| store::watch_url(id)).collect();
+    Some(Queue { list_id, first, urls })
+}
+
+async fn play(paths: &instance::Paths, opts: Opts, toggle: bool) -> Result<(), String> {
+    if let Some(r) = instance::running(paths) {
+        instance::stop(paths).await;
+        if toggle && store::list_id(&r.url).or(Some(r.url.clone())) == store::list_id(&opts.url).or(Some(opts.url.clone())) {
+            notify(&opts.icon, &opts.name, "Detenido");
+            return Ok(());
+        }
+    }
+    let queue = build_queue(&opts);
+
+    let _ = std::fs::remove_file(&paths.socket);
+    let mut cmd = Command::new("mpv");
+    cmd.args([
+        "--no-video",
+        "--no-terminal",
+        "--force-window=no",
+        "--audio-display=no",
+        // No cargar scripts de /etc/mpv/scripts (p. ej. mpv-mpris): el MPRIS lo pone ytm-lite.
+        "--load-scripts=no",
+        "--ytdl-format=bestaudio",
+        "--loop-playlist=inf",
+        // Caché pequeña: por defecto mpv guarda hasta 150 MiB del stream en RAM.
+        "--demuxer-max-bytes=16MiB",
+        "--demuxer-max-back-bytes=4MiB",
+    ])
+    .arg(format!("--input-ipc-server={}", paths.socket.display()))
+    .args(&opts.mpv_args);
+    if queue.is_some() {
+        // mpv arranca vacío; ytm-lite le pasa la cola por IPC. Sale cuando la cola termina.
+        cmd.arg("--idle=once");
+    } else {
+        // Enlace no guardado: mpv expande la lista con yt-dlp (más lento).
+        cmd.arg("--idle=no").args(opts.shuffle.then_some("--shuffle")).arg("--").arg(&opts.url);
+    }
+    cmd
+    .stdin(Stdio::null())
+    .stdout(Stdio::null())
+    .stderr(Stdio::null())
+    .kill_on_drop(true);
+    // Si ytm-lite muere de golpe, el kernel también termina mpv.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+            Ok(())
+        });
+    }
+    let mut child = cmd.spawn().map_err(|e| format!("No se pudo iniciar mpv: {e}"))?;
+    instance::write_info(paths, &opts.url).map_err(|e| e.to_string())?;
+
+    let outcome = run_bridge(paths, &opts, queue, &mut child).await;
+
+    let _ = child.start_kill();
+    let _ = tokio::time::timeout(Duration::from_secs(3), child.wait()).await;
+    instance::clear(paths);
+    outcome
+}
+
+async fn run_bridge(
+    paths: &instance::Paths,
+    opts: &Opts,
+    queue: Option<Queue>,
+    child: &mut tokio::process::Child,
+) -> Result<(), String> {
+    // mpv crea el socket al arrancar; se espera hasta 10 s.
+    let mut tries = 0;
+    let (mpv, mut events) = loop {
+        match mpv::Mpv::connect(&paths.socket).await {
+            Ok(conn) => break conn,
+            Err(e) => {
+                if let Ok(Some(status)) = child.try_wait() {
+                    return Err(format!("mpv terminó al arrancar ({status})"));
+                }
+                tries += 1;
+                if tries > 100 {
+                    return Err(format!("No se pudo conectar con mpv: {e}"));
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }
+    };
+
+    for (i, prop) in OBSERVED.iter().enumerate() {
+        mpv.observe(i as u64 + 1, prop).await?;
+    }
+
+    let root = Root { mpv: mpv.clone(), identity: opts.name.clone(), desktop_entry: opts.desktop.clone() };
+    let player = Player {
+        mpv: mpv.clone(),
+        state: State { shuffle: opts.shuffle, volume: 1.0, ..State::default() },
+        playlist_name: if opts.name == APP { String::new() } else { opts.name.clone() },
+    };
+    let conn = zbus::connection::Builder::session()
+        .and_then(|b| b.serve_at(PATH, root))
+        .and_then(|b| b.serve_at(PATH, player))
+        .map_err(|e| e.to_string())?
+        .build()
+        .await
+        .map_err(|e| format!("No se pudo conectar a D-Bus: {e}"))?;
+    if conn.request_name(BUS_NAME).await.is_err() {
+        let fallback = format!("{BUS_NAME}.instance{}", std::process::id());
+        conn.request_name(fallback).await.map_err(|e| e.to_string())?;
+    }
+    let iface = conn
+        .object_server()
+        .interface::<_, Player>(PATH)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let list_id = queue.as_ref().map(|q| q.list_id.clone());
+    let mut first_id = None;
+    if let Some(mut q) = queue {
+        // Sin canción de arranque preparada: la primera la resuelve ytm-lite (~2 s con el cliente
+        // sin anuncios) en vez de mpv (~9 s). Si falla, mpv lo intenta a su manera.
+        if q.first.is_none() && !q.urls.is_empty() {
+            match prefetch::resolve(&q.urls[0]).await {
+                Ok(stream) => {
+                    q.urls.remove(0);
+                    q.first = Some(stream);
+                }
+                Err(e) => eprintln!("ytm-lite: primera canción: {}", e.message),
+            }
+        }
+        if let Some(first) = q.first {
+            first_id = Some(first.info.id.clone());
+            let options = first.file_options();
+            first.wait_ready().await; // solo espera si se preparó hace menos de 3 s
+            iface.get_mut().await.state.resolved.insert(first.direct_url.clone(), first.info);
+            mpv.command(json!(["loadfile", first.direct_url, "append-play", -1, options])).await?;
+        }
+        for (i, url) in q.urls.iter().enumerate() {
+            let flag = if i == 0 && first_id.is_none() { "append-play" } else { "append" };
+            mpv.command(json!(["loadfile", url, flag])).await?;
+        }
+    }
+
+    notify(&opts.icon, &opts.name, if opts.shuffle { "Reproduciendo en aleatorio" } else { "Reproduciendo" });
+
+    let mut sigterm = signal(SignalKind::terminate()).map_err(|e| e.to_string())?;
+    let mut sigint = signal(SignalKind::interrupt()).map_err(|e| e.to_string())?;
+    let prefetcher = prefetch::Prefetcher::default();
+    // Si mpv sale sin haber cargado ninguna canción, la lista no existe o es privada.
+    let mut loaded = false;
+    let mut stopped_by_signal = false;
+    // Hasta que suena la primera canción no se lanza nada más con yt-dlp: competiría con ella.
+    let mut started = false;
+    loop {
+        tokio::select! {
+            ev = events.recv() => match ev {
+                None | Some(mpv::Event::Shutdown) => break,
+                Some(ev) => {
+                    // Precargar la siguiente al cambiar de canción, al expandirse la lista y al
+                    // reanudar (tras una pausa larga la URL precargada puede estar por caducar).
+                    let mut wants_prefetch = false;
+                    if matches!(ev, mpv::Event::PlaybackRestart) && !started {
+                        started = true;
+                        wants_prefetch = true;
+                        // Releer la lista de YouTube, ajustar la cola en vivo (canciones añadidas o
+                        // quitadas) y preparar la canción de arranque de la próxima vez.
+                        if let Some(id) = list_id.clone() {
+                            let exclude = first_id.clone();
+                            let (mpv, iface, prefetcher) = (mpv.clone(), iface.clone(), prefetcher.clone());
+                            tokio::spawn(async move {
+                                let list = id.clone();
+                                match tokio::task::spawn_blocking(move || store::refresh(&list)).await {
+                                    Ok(Ok(p)) => match prefetcher.sync_queue(&mpv, &iface, &p.entries).await {
+                                        Ok((0, 0)) => {}
+                                        Ok((added, removed)) => eprintln!("ytm-lite: cola actualizada: +{added} −{removed}"),
+                                        Err(e) => eprintln!("ytm-lite: actualizar cola: {e}"),
+                                    },
+                                    Ok(Err(e)) => eprintln!("ytm-lite: releer la lista: {e}"),
+                                    Err(e) => eprintln!("ytm-lite: releer la lista: {e}"),
+                                }
+                                if let Err(e) = warm::prepare(&id, false, exclude.as_deref()).await {
+                                    eprintln!("ytm-lite: canción de arranque: {e}");
+                                }
+                            });
+                        }
+                    }
+                    if let mpv::Event::PropertyChange { name, data } = &ev {
+                        loaded |= name == "path" && data.as_str().is_some_and(|p| p.contains("v=") || p.contains("googlevideo"));
+                        wants_prefetch = matches!(name.as_str(), "playlist-pos" | "playlist-count")
+                            || (name == "pause" && data == &json!(false));
+                    }
+                    if let Err(e) = mpris::handle_event(&iface, &mpv, ev).await {
+                        eprintln!("ytm-lite: error de D-Bus: {e}");
+                    }
+                    if wants_prefetch && started {
+                        prefetcher.spawn(mpv.clone(), iface.clone());
+                    }
+                }
+            },
+            _ = child.wait() => break,
+            _ = sigterm.recv() => { stopped_by_signal = true; let _ = mpv.command(json!(["quit"])).await; }
+            _ = sigint.recv() => { stopped_by_signal = true; let _ = mpv.command(json!(["quit"])).await; }
+        }
+    }
+    if !loaded && !stopped_by_signal {
+        let msg = "No se pudo cargar la lista. Revisa que el enlace esté completo y que la lista sea pública o no listada.";
+        notify("dialog-error", &opts.name, msg);
+        return Err(msg.into());
+    }
+    Ok(())
+}

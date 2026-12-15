@@ -8,6 +8,10 @@ description = "Reproductor ultraligero de listas de YouTube Music: mpv + puente 
 name = "ytm_lite"
 path = "src/lib.rs"
 
+[[bin]]
+name = "ytm-lite"
+path = "src/main.rs"
+
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 zbus = { version = "5", default-features = false, features = ["tokio"] }
