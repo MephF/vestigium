@@ -8,6 +8,10 @@ description = "Reproductor ultraligero de listas de YouTube Music: mpv + puente 
 name = "ytm_lite"
 path = "src/lib.rs"
 
+[dependencies]
+tokio = { version = "1", features = ["rt", "macros", "net", "io-util", "process", "signal", "sync", "time"] }
+serde_json = "1"
+
 [profile.release]
 opt-level = "s"
 lto = true
