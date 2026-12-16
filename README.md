@@ -11,6 +11,9 @@ disco. Cada lista es un disco de tu colección, y cada disco guarda la huella de
 > *Agnosco veteris vestigia flammae*: «reconozco las huellas de la antigua llama».
 > Virgilio, *Eneida* IV, 23.
 
+El icono es un vinilo visto desde arriba cuyos surcos son las crestas de una huella dactilar.
+Lo dibuja `assets/generar-icono.py`, con la etiqueta roja en Vestigium y ámbar en Officina.
+
 Antes se llamaba ytm-lite: al instalar Vestigium, tus listas y preferencias pasan solas a las
 carpetas nuevas.
 

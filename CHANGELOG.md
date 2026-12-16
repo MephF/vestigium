@@ -23,7 +23,7 @@ pendiente (qué es y cómo se verifica) está en la [hoja de ruta](docs/ROADMAP.
 - ⏸ 0.7 La CI actualiza AUR con cada versión estable
 
 ### Fase 1: identidad y sistema de diseño
-- ⬜ 1.1 Icono nuevo: un vinilo cuyos surcos forman una huella dactilar
+- 🔧 1.1 Icono nuevo: un vinilo cuyos surcos forman una huella dactilar
 - ⬜ 1.1b Tipografía serif tipo inscripción romana para el logo y los títulos
 - ⬜ 1.1c Títulos de sección en latín con el español debajo, y la cita de la *Eneida* en «Acerca de»
 - ⬜ 1.2 Colores, letra, espaciados y radios definidos en un solo sitio
@@ -73,6 +73,7 @@ pendiente (qué es y cómo se verifica) está en la [hoja de ruta](docs/ROADMAP.
 
 ## En `dev`, todavía sin versión estable
 
+- 🔧 **Icono nuevo.** Un vinilo visto desde arriba cuyos surcos son las crestas de una huella dactilar: la huella del sonido en el disco, y la tuya. Etiqueta roja en Vestigium y ámbar en Officina. Tiene una versión simplificada para 16–32 px, un filo de luz para que se vea sobre paneles oscuros, y también aparece en la cabecera de la ventana.
 - 🔧 Este historial de cambios.
 
 ## Versiones publicadas
