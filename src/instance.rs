@@ -15,11 +15,16 @@ pub struct Running {
     pub url: String,
 }
 
-pub fn paths() -> Paths {
-    let base = std::env::var_os("XDG_RUNTIME_DIR")
+/// `$XDG_RUNTIME_DIR/ytm-lite` (no la crea).
+pub fn runtime_dir() -> PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(format!("/tmp/ytm-lite-{}", unsafe { libc::getuid() })));
-    let dir = base.join("ytm-lite");
+        .unwrap_or_else(|| PathBuf::from(format!("/tmp/ytm-lite-{}", unsafe { libc::getuid() })))
+        .join("ytm-lite")
+}
+
+pub fn paths() -> Paths {
+    let dir = runtime_dir();
     let _ = std::fs::create_dir_all(&dir);
     Paths { socket: dir.join("mpv.sock"), info: dir.join("instance") }
 }

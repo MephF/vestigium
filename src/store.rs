@@ -190,6 +190,12 @@ pub fn add(url: &str, name: Option<String>) -> Result<Playlist, String> {
 /// Vuelve a leer de YouTube las canciones de una lista guardada (por si cambió).
 pub fn refresh(id: &str) -> Result<Playlist, String> {
     let info = fetch_info(&playlist_url(id))?;
+    // Tras borrar la caché la portada ya no está: se vuelve a descargar.
+    if let Some(thumb) = &info.thumbnail
+        && !cover_path(id).exists()
+    {
+        download(thumb, &cover_path(id));
+    }
     let mut updated = None;
     update(id, |p| {
         if !info.entries.is_empty() {

@@ -10,7 +10,7 @@ use tokio::process::Command;
 use tokio::signal::unix::{SignalKind, signal};
 use ytm_lite::mpris::{self, OBSERVED, PATH, Player, Root, State};
 use ytm_lite::prefetch::Stream;
-use ytm_lite::{APP, doctor, instance, log, mpv, prefetch, store, warm};
+use ytm_lite::{APP, cleanup, doctor, instance, log, mpv, prefetch, store, warm};
 
 const BUS_NAME: &str = "org.mpris.MediaPlayer2.ytm_lite";
 
@@ -26,6 +26,11 @@ Uso:
   ytm-lite status                    Muestra qué está sonando
   ytm-lite log [<n>]                 Muestra los últimos n errores registrados (30 por defecto)
   ytm-lite doctor                    Comprueba que mpv, yt-dlp y YouTube funcionan
+
+Limpieza:
+  ytm-lite clear-cache               Borra portadas y canciones de arranque y las prepara de nuevo
+  ytm-lite purge [--yes]             Detiene la música y borra todas tus listas y datos
+  ytm-lite uninstall                 Muestra el comando para desinstalar (copiar y pegar)
 
 Listas guardadas (las mismas que ve ytm-lite-gui):
   ytm-lite add <url> [--name <texto>]  Guarda una lista (toma nombre y portada de YouTube)
@@ -137,18 +142,22 @@ async fn main() -> ExitCode {
             }
             Ok(())
         }
-        Some("warm") => {
-            let ids: Vec<String> = match args.get(1) {
-                Some(id) => vec![id.clone()],
-                None => store::load().into_iter().map(|p| p.id).collect(),
-            };
-            let mut errors = Vec::new();
-            for id in ids {
-                if let Err(e) = warm::prepare(&id, true, None).await {
-                    errors.push(format!("{id}: {e}"));
-                }
+        Some("warm") => warm_all(args.get(1).cloned()).await,
+        Some("clear-cache") => match cleanup::clear_cache() {
+            Ok(()) => {
+                println!("Caché borrada. Preparando de nuevo portadas y canciones de arranque…");
+                warm_all(None).await
             }
-            if errors.is_empty() { Ok(()) } else { Err(errors.join("\n")) }
+            Err(e) => Err(e),
+        },
+        Some("purge") => match &args[1..] {
+            [] => purge(false).await,
+            [flag] if flag == "--yes" => purge(true).await,
+            _ => return fail(USAGE),
+        },
+        Some("uninstall") => {
+            uninstall();
+            Ok(())
         }
         Some("remove") => match args.get(1) {
             Some(id) => store::remove(id).map(|p| println!("Borrada: {}", p.name)),
@@ -184,6 +193,81 @@ async fn main() -> ExitCode {
         }
         Err(e) => fail(&e),
     }
+}
+
+/// Actualiza las listas (una o todas) y prepara su canción de arranque.
+async fn warm_all(only: Option<String>) -> Result<(), String> {
+    let ids: Vec<String> = match only {
+        Some(id) => vec![id],
+        None => store::load().into_iter().map(|p| p.id).collect(),
+    };
+    let mut errors = Vec::new();
+    for id in ids {
+        if let Err(e) = warm::prepare(&id, true, None).await {
+            errors.push(format!("{id}: {e}"));
+        }
+    }
+    if errors.is_empty() { Ok(()) } else { Err(errors.join("\n")) }
+}
+
+/// `~/…` en vez de la ruta completa de la carpeta personal.
+fn tilde(path: &std::path::Path) -> String {
+    let home = std::env::var("HOME").unwrap_or_default();
+    match path.strip_prefix(&home) {
+        Ok(rest) if !home.is_empty() => format!("~/{}", rest.display()),
+        _ => path.display().to_string(),
+    }
+}
+
+fn print_data_dirs() {
+    for (dir, what) in cleanup::data_dirs() {
+        let mark = if dir.exists() { "" } else { " (no existe)" };
+        println!("  {:<28} {what}{mark}", tilde(&dir));
+    }
+}
+
+async fn purge(confirmed: bool) -> Result<(), String> {
+    if cleanup::existing_dirs().is_empty() {
+        println!("No hay datos de ytm-lite que borrar.");
+        return Ok(());
+    }
+    if !confirmed {
+        println!("Se borrarán estas carpetas (tus listas guardadas no se pueden recuperar):");
+        print_data_dirs();
+        if unsafe { libc::isatty(0) } == 0 {
+            return Err("Sin terminal para confirmar: usa ytm-lite purge --yes".into());
+        }
+        print!("\n¿Borrar todo? Escribe «si» para confirmar: ");
+        use std::io::Write;
+        let _ = std::io::stdout().flush();
+        let mut answer = String::new();
+        let _ = std::io::stdin().read_line(&mut answer);
+        if !matches!(answer.trim().to_lowercase().as_str(), "si" | "sí") {
+            println!("Cancelado: no se borró nada.");
+            return Ok(());
+        }
+    }
+    instance::stop(&instance::paths()).await;
+    let removed = cleanup::purge()?;
+    for dir in &removed {
+        println!("Borrada: {}", tilde(dir));
+    }
+    Ok(())
+}
+
+fn uninstall() {
+    let install = cleanup::detect_install();
+    let how = match install {
+        cleanup::Install::Pacman => "luego quita el paquete con pacman (pide tu contraseña)",
+        cleanup::Install::Manual(_) => "luego borra los archivos del programa",
+    };
+    println!("Para desinstalar YT Music Lite, copia y pega en una terminal:\n");
+    println!("  {}\n", cleanup::uninstall_command(&install));
+    println!("Primero detiene la música y borra tus listas y datos; {how}.\n");
+    println!("Para quitar solo el programa y conservar tus listas:\n");
+    println!("  {}\n", cleanup::uninstall_keep_data_command(&install));
+    println!("Carpetas de datos de ytm-lite:");
+    print_data_dirs();
 }
 
 fn fail(msg: &str) -> ExitCode {
