@@ -195,9 +195,19 @@ ponen uno de ~6 s y a `visionos` ninguno. Por eso ytm-lite pide el audio como `v
 (sin espera y en ~2 s en vez de ~4,5 s) y, si deja de funcionar, usa el de por defecto
 respetando `available_at`.
 
+**URL que solo sirven el principio.** Más o menos 1 de cada 5 veces, `visionos` da una URL de la
+que YouTube solo entrega el primer ~1 MB (~50 s de audio): mpv pide trozos de 10 MB, recibe `403`
+y salta la canción. Medido con 40 canciones, al pedir el último KB de cada URL se separan las
+buenas de las malas sin error (31 y 9). Así que, antes de dar por buena una URL, la precarga
+pide su último KB (~0,2 s); si da `403` pide otra a `visionos` y, si vuelve a pasar, usa el
+cliente por defecto. Y si aun así mpv no puede abrir una canción precargada, el motor pide otra
+URL y vuelve a ella en vez de saltarla.
+
 **Cambios en la lista.** Al empezar a sonar, el motor vuelve a leer la lista de YouTube y ajusta
 la cola en vivo: mete las canciones nuevas en posiciones al azar y quita las que ya no están.
-Si llega a un video borrado o privado, la precarga lo saca de la cola antes de que suene.
+Los videos eliminados (por derechos de autor, por su autor) no entran en la cola: YouTube ya no
+da su título. Si llega a uno borrado o privado después, la precarga lo saca de la cola antes de
+que suene.
 
 ## Uso continuo
 
