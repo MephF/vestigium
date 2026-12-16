@@ -14,6 +14,9 @@ disco. Cada lista es un disco de tu colección, y cada disco guarda la huella de
 Antes se llamaba ytm-lite: al instalar Vestigium, tus listas y preferencias pasan solas a las
 carpetas nuevas.
 
+Lo que trajo cada versión y lo que falta por hacer está en el
+[historial de cambios](CHANGELOG.md).
+
 - **mpv + yt-dlp** reproducen solo el audio, con una caché limitada a 4 MiB (~60 MB de RAM
   estables, ver «Uso continuo»).
 - **vestigium** (Rust, ~5–7 MB de RAM) controla mpv por IPC y lo publica en D-Bus como

@@ -50,6 +50,9 @@ ejecutar código en el repositorio sin que alguien lo mire antes.
 - **Ligero ante todo.** Vestigium tiene que poder sonar días enteros con muy poca RAM y CPU. Si
   tu cambio puede afectar a eso, cuenta en el PR cuánto consume antes y después.
 - La interfaz y los textos, en español.
+- **Historial de cambios.** Si tu cambio se nota al usar la app, añádelo en
+  [CHANGELOG.md](CHANGELOG.md), en «En `dev`, todavía sin versión estable». Si completa un paso
+  pendiente, márcalo con 🔧.
 
 ## Licencia
 
