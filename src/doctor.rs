@@ -137,7 +137,14 @@ async fn check_client(r: &mut Report, client: Option<&str>, video: &str, missing
     match http_status(&stream.direct_url, stream.user_agent.as_deref()) {
         Some(code @ (200 | 206)) => {
             let secs = format!("{secs:.1}").replace('.', ",");
-            r.line(Level::Ok, &name, &format!("URL en {secs} s{ad}; YouTube la sirve (HTTP {code})"));
+            // A veces YouTube da una URL que solo sirve el primer ~1 MB (ver prefetch::serves_whole).
+            let partial = prefetch::serves_whole(&stream).await == Some(false);
+            let whole = if partial {
+                "pero solo el principio de esta URL (pasa a veces; ytm-lite pide otra)"
+            } else {
+                "entera"
+            };
+            r.line(Level::Ok, &name, &format!("URL en {secs} s{ad}; YouTube la sirve {whole} (HTTP {code})"));
             true
         }
         Some(code) => {

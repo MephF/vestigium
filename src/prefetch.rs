@@ -7,7 +7,7 @@
 use crate::mpris::{Player, Resolved};
 use crate::mpv::Mpv;
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -17,9 +17,15 @@ use zbus::object_server::InterfaceRef;
 /// Si a la URL precargada le queda menos que esto, se vuelve a resolver (caducan a las ~6 h).
 const MIN_VALIDITY_SECS: u64 = 45 * 60;
 
+/// Tras recuperar una canción que mpv no pudo abrir, no se reintenta otra vez antes de esto.
+const RECOVER_COOLDOWN_SECS: u64 = 10 * 60;
+
 #[derive(Clone, Default)]
 pub struct Prefetcher {
     in_flight: Arc<Mutex<HashSet<String>>>,
+    /// Canciones recuperadas hace poco (URL original → cuándo): evita reintentar sin fin una
+    /// que no hay forma de abrir.
+    recovered: Arc<Mutex<HashMap<String, u64>>>,
     /// Solo una precarga a la vez puede modificar la cola de mpv.
     queue_lock: Arc<tokio::sync::Mutex<()>>,
 }
@@ -49,6 +55,12 @@ fn quote(value: &str) -> String {
 /// extrae en la mitad de tiempo (~2 s). Si `visionos` deja de funcionar se usa el de por
 /// defecto, respetando la espera que informa yt-dlp en `available_at`.
 pub const CLIENTS: &[Option<&str>] = &[Some("visionos"), None];
+
+/// Intentos de [`resolve`]: `visionos` dos veces (ver [`serves_whole`]) y luego el de por defecto.
+const ATTEMPTS: &[Option<&str>] = &[Some("visionos"), Some("visionos"), None];
+
+/// Byte que se pide para comprobar una URL de tamaño desconocido (ver [`serves_whole`]).
+const PROBE_AT: u64 = 2 * 1024 * 1024;
 
 /// Canción resuelta: URL directa de audio y sus datos.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -118,17 +130,63 @@ fn is_unavailable(stderr: &str) -> bool {
     .any(|k| stderr.contains(k))
 }
 
-/// Pregunta a yt-dlp la URL directa de audio de un video (~2 s).
+/// Pregunta a yt-dlp la URL directa de audio de un video (~2 s) y comprueba que YouTube la
+/// sirva entera; si no, pide otra.
 pub async fn resolve(url: &str) -> Result<Stream, ResolveError> {
     let mut last = None;
-    for client in CLIENTS {
+    for (i, client) in ATTEMPTS.iter().enumerate() {
+        let last_attempt = i + 1 == ATTEMPTS.len();
         match resolve_with(url, *client).await {
-            Ok(stream) => return Ok(stream),
+            // El último intento no se comprueba: no queda otro mejor.
+            Ok(stream) if last_attempt => return Ok(stream),
+            Ok(stream) => match serves_whole(&stream).await {
+                Some(false) => {
+                    let name = client.unwrap_or("por defecto");
+                    eprintln!(
+                        "ytm-lite: {}: YouTube solo sirve el principio de la URL de {name}; se pide otra",
+                        stream.info.id
+                    );
+                    last = Some(ResolveError {
+                        unavailable: false,
+                        message: format!("YouTube solo sirve el principio del audio ({name})"),
+                    });
+                }
+                _ => return Ok(stream),
+            },
             Err(e) if e.unavailable => return Err(e),
             Err(e) => last = Some(e),
         }
     }
-    Err(last.expect("CLIENTS no está vacío"))
+    Err(last.expect("ATTEMPTS no está vacío"))
+}
+
+/// Rango que se pide para comprobar una URL de `clen` bytes: el último KB (solo responde si
+/// YouTube sirve la canción entera). Sin tamaño conocido, 1 KB pasado el primer ~1 MB.
+fn probe_range(clen: Option<u64>) -> (u64, u64) {
+    match clen {
+        Some(len) => (len.saturating_sub(1024), len.saturating_sub(1)),
+        None => (PROBE_AT, PROBE_AT + 1023),
+    }
+}
+
+/// ¿YouTube sirve la URL entera? A veces (~1 de cada 5 con `visionos`) da una URL que solo
+/// sirve el principio (casi siempre ~1 MB): mpv pide trozos grandes, recibe 403 y salta la
+/// canción; con trozos pequeños sonaría ~50 s y se cortaría. Se pide el último KB (~0,2 s).
+/// `None`: no se pudo comprobar (sin conexión, sin curl); se da por buena.
+pub async fn serves_whole(stream: &Stream) -> Option<bool> {
+    let clen = stream.direct_url.split(['?', '&']).find_map(|kv| kv.strip_prefix("clen=")).and_then(|v| v.parse().ok());
+    let (from, to) = probe_range(clen);
+    let mut cmd = Command::new("curl");
+    cmd.args(["-s", "-o", "/dev/null", "-w", "%{http_code}", "-m", "10", "-r", &format!("{from}-{to}")]);
+    if let Some(ua) = &stream.user_agent {
+        cmd.args(["-A", ua]);
+    }
+    let out = cmd.arg(&stream.direct_url).stdin(Stdio::null()).output().await.ok()?;
+    match String::from_utf8_lossy(&out.stdout).trim() {
+        "200" | "206" | "416" => Some(true),
+        "403" => Some(false),
+        _ => None,
+    }
 }
 
 /// Como [`resolve`], pero solo con un cliente (`None`: el de por defecto de yt-dlp).
@@ -269,6 +327,47 @@ impl Prefetcher {
         mpv.command(json!(["playlist-play-index", index])).await.map(drop)
     }
 
+    /// mpv no pudo abrir la entrada `entry_id` (p. ej. YouTube respondió 403) y pasó a la
+    /// siguiente. Si era una URL precargada, se pide otra, se pone en su lugar y, si mpv acaba de
+    /// saltar desde ella, se vuelve a ella: la canción suena en vez de perderse.
+    pub async fn recover(&self, mpv: &Mpv, iface: &InterfaceRef<Player>, entry_id: i64) -> Result<(), String> {
+        let playlist = mpv.get("playlist").await?;
+        let items = playlist.as_array().cloned().unwrap_or_default();
+        let Some(index) = items.iter().position(|it| it["id"].as_i64() == Some(entry_id)) else {
+            return Ok(()); // ya no está en la cola
+        };
+        let entry = items[index]["filename"].as_str().unwrap_or_default().to_owned();
+        let Some(original) = iface.get().await.state.resolved.get(&entry).map(|r| r.original.clone()) else {
+            return Ok(()); // no es una precargada: mpv ya lo intentó con yt-dlp
+        };
+        let now = now();
+        {
+            let mut recovered = self.recovered.lock().unwrap();
+            recovered.retain(|_, at| now < *at + RECOVER_COOLDOWN_SECS);
+            if recovered.insert(original.clone(), now).is_some() {
+                return Err(format!("{original}: volvió a fallar, se salta"));
+            }
+        }
+        // Si suena la que venía después, se volverá a esta; si el usuario ya se movió, no.
+        let came_from_here = mpv.get("playlist-pos").await?.as_i64() == Some(index as i64 + 1);
+        if !self.in_flight.lock().unwrap().insert(original.clone()) {
+            return Ok(()); // ya se está resolviendo
+        }
+        let swapped = self.swap(mpv, iface, &entry, &original).await;
+        self.in_flight.lock().unwrap().remove(&original);
+        let Some(direct) = swapped? else {
+            return Ok(());
+        };
+        crate::log::error(&format!("recuperada tras un fallo al abrirla: {original}"));
+        if came_from_here
+            && let Some((index, _)) = find_entry(&mpv.get("playlist").await?, &direct)
+            && mpv.get("playlist-pos").await?.as_i64() == Some(index as i64 + 1)
+        {
+            mpv.command(json!(["playlist-play-index", index])).await?;
+        }
+        Ok(())
+    }
+
     /// Ajusta la cola en vivo a la lista actual de YouTube: quita las canciones que ya no están
     /// y mete las nuevas en posiciones al azar después de la actual. Devuelve (añadidas, quitadas).
     pub async fn sync_queue(
@@ -403,6 +502,13 @@ mod tests {
         assert!(is_unavailable("ERROR: [youtube] abc: Video unavailable. This video has been removed by the uploader"));
         assert!(!is_unavailable("ERROR: [youtube] abc: Requested format is not available. Use --list-formats"));
         assert!(!is_unavailable("ERROR: [youtube] abc: Unable to download API page: HTTP Error 503"));
+    }
+
+    #[test]
+    fn comprueba_el_final_de_la_cancion() {
+        assert_eq!(probe_range(Some(20_000_000)), (19_998_976, 19_999_999));
+        assert_eq!(probe_range(Some(500)), (0, 499));
+        assert_eq!(probe_range(None), (PROBE_AT, PROBE_AT + 1023));
     }
 
     #[test]

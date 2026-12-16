@@ -372,7 +372,7 @@ pub async fn handle_event(iface: &InterfaceRef<Player>, mpv: &Mpv, ev: Event) ->
     let em = iface.signal_emitter();
     let (name, data) = match ev {
         Event::PlaybackRestart => return Player::seeked(em, mpv.position_us().await).await,
-        Event::Shutdown | Event::Log { .. } => return Ok(()),
+        Event::Shutdown | Event::Log { .. } | Event::LoadFailed { .. } => return Ok(()),
         Event::PropertyChange { name, data } => (name, data),
     };
 

@@ -26,6 +26,10 @@ pub enum Event {
         data: Value,
     },
     PlaybackRestart,
+    /// mpv no pudo abrir o reproducir la entrada de la cola `entry_id` (`end-file` con error).
+    LoadFailed {
+        entry_id: i64,
+    },
     /// Mensaje del registro de mpv (pedido con `request_log_messages`).
     Log {
         prefix: String,
@@ -107,6 +111,10 @@ async fn read_loop(read: OwnedReadHalf, pending: Pending, tx: mpsc::UnboundedSen
                     data: msg.get("data").cloned().unwrap_or(Value::Null),
                 },
                 "playback-restart" => Event::PlaybackRestart,
+                "end-file" if msg["reason"] == "error" => {
+                    let Some(entry_id) = msg["playlist_entry_id"].as_i64() else { continue };
+                    Event::LoadFailed { entry_id }
+                }
                 "log-message" => Event::Log {
                     prefix: msg["prefix"].as_str().unwrap_or_default().to_owned(),
                     level: msg["level"].as_str().unwrap_or_default().to_owned(),

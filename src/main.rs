@@ -581,6 +581,15 @@ async fn run_bridge(
                 // Los de `ipc_N` son clientes (la ventana, la terminal) que se desconectaron: no son fallos.
                 Some(mpv::Event::Log { prefix, .. }) if prefix.starts_with("ipc") => {}
                 Some(mpv::Event::Log { prefix, level, text }) => log::error(&format!("mpv [{prefix}] {level}: {text}")),
+                // Una canción precargada que no se pudo abrir: se pide otra URL y se vuelve a ella.
+                Some(mpv::Event::LoadFailed { entry_id }) => {
+                    let (mpv, iface, prefetcher) = (mpv.clone(), iface.clone(), prefetcher.clone());
+                    tokio::spawn(async move {
+                        if let Err(e) = prefetcher.recover(&mpv, &iface, entry_id).await {
+                            log::error(&format!("recuperar canción: {e}"));
+                        }
+                    });
+                }
                 Some(ev) => {
                     // Precargar la siguiente al cambiar de canción, al expandirse la lista y al
                     // reanudar (tras una pausa larga la URL precargada puede estar por caducar).
