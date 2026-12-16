@@ -14,7 +14,7 @@ pkgrel=1
 pkgdesc='Vestigium Officina: la versión experimental de Vestigium, con lo último de la rama dev'
 arch=('x86_64')
 url='https://github.com/MephF/vestigium'
-license=('GPL-3.0-or-later')
+license=('GPL-3.0-or-later' 'OFL-1.1' 'Apache-2.0')
 depends=(
   'curl'
   'fontconfig'
@@ -82,4 +82,7 @@ package() {
     install -Dm644 assets/vestigium-officina-pequeno.svg "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/vestigium-officina.svg"
   done
   install -Dm644 README.md -t "$pkgdir/usr/share/doc/$pkgname/"
+  # Las letras (Cinzel e Inter, OFL) y los iconos (Material Symbols, Apache 2.0) van dentro del
+  # programa: sus licencias, junto al paquete.
+  install -Dm644 ui/licencias/*.txt -t "$pkgdir/usr/share/licenses/$pkgname/"
 }

@@ -1,4 +1,9 @@
-import { LineEdit, Button, ListView } from "std-widgets.slint";
+// La ventana de Vestigium. Los valores de diseño (colores, letras, tamaños) están en
+// ornatus.slint y los iconos en signa.slint: aquí solo se usan.
+
+import { ListView } from "std-widgets.slint";
+import { Palette, Fonts, Space, Radius, Shadow, Sizes } from "ornatus.slint";
+import { Icons, Icon } from "signa.slint";
 
 export struct PlaylistItem {
     id: string,
@@ -15,40 +20,17 @@ export struct QueueItem {
     current: bool,
 }
 
-// Iconos Material (24x24) como paths SVG: no dependen de las fuentes instaladas.
-global Icons {
-    out property <string> play: "M8 5v14l11-7z";
-    out property <string> pause: "M6 19h4V5H6v14zm8-14v14h4V5h-4z";
-    out property <string> stop: "M6 6h12v12H6z";
-    out property <string> next: "M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z";
-    out property <string> prev: "M6 6h2v12H6zm3.5 6l8.5 6V6z";
-    out property <string> more: "M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z";
-    out property <string> queue: "M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z";
-    out property <string> volume: "M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z";
-    out property <string> close: "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z";
-    out property <string> note: "M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z";
-}
-
-global Palette {
-    out property <color> bg: #141418;
-    out property <color> surface: #1e1e24;
-    out property <color> popup: #26262d;
-    out property <color> text: #f2f2f5;
-    out property <color> muted: #9a9aa5;
-    out property <color> accent: #ff3b3b;
-    out property <color> accent-hover: #ff5757;
-    out property <color> accent-pressed: #d92f2f;
-    out property <color> ok: #8fd19e;
-    out property <color> error: #ff6b6b;
-}
-
+// Botón redondo con un icono. `accent`: relleno rojo; `primary`: relleno blanco (el ▶ de la
+// barra, como en Spotify); si no, transparente.
 component IconButton inherits Rectangle {
     in property <string> icon;
     // Nombre para lectores de pantalla y para los tests de clics.
     in property <string> label;
     in property <bool> accent;
-    in property <length> size: 36px;
-    in property <length> icon-size: 20px;
+    in property <bool> primary;
+    in property <bool> active; // encendido (p. ej. la cola abierta): el icono va en rojo
+    in property <length> size: Sizes.control;
+    in property <length> icon-size: Sizes.icon;
     callback clicked;
 
     width: root.size;
@@ -59,15 +41,15 @@ component IconButton inherits Rectangle {
     accessible-action-default => { root.clicked(); }
     background: root.accent
         ? (touch.pressed ? Palette.accent-pressed : touch.has-hover ? Palette.accent-hover : Palette.accent)
-        : (touch.pressed ? #ffffff26 : touch.has-hover ? #ffffff17 : transparent);
+        : root.primary ? (touch.pressed ? #d9d9d9 : Palette.text)
+        : (touch.pressed ? Palette.pressed : touch.has-hover ? Palette.hover : transparent);
 
-    Path {
-        width: root.icon-size;
-        height: root.icon-size;
-        viewbox-width: 24;
-        viewbox-height: 24;
-        commands: root.icon;
-        fill: Palette.text;
+    Icon {
+        source: root.icon;
+        size: root.icon-size;
+        color: root.primary ? Palette.base
+            : root.active ? Palette.accent
+            : root.accent || touch.has-hover ? Palette.text : Palette.muted;
     }
 
     touch := TouchArea {
@@ -78,19 +60,29 @@ component IconButton inherits Rectangle {
 
 component MenuItem inherits Rectangle {
     in property <string> text;
+    in property <string> icon;
     in property <bool> danger;
     callback clicked;
 
-    height: 34px;
-    border-radius: 6px;
-    background: touch.has-hover ? #ffffff14 : transparent;
+    height: Sizes.menu-item;
+    border-radius: Radius.sm;
+    background: touch.pressed ? Palette.pressed : touch.has-hover ? Palette.hover : transparent;
     accessible-role: button;
     accessible-label: root.text;
     accessible-action-default => { root.clicked(); }
 
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
+        padding-left: Space.sm;
+        padding-right: Space.sm;
+        spacing: Space.sm;
+        if root.icon != "": VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                size: Sizes.icon-sm;
+                color: root.danger ? Palette.error : Palette.muted;
+            }
+        }
         Text {
             text: root.text;
             vertical-alignment: center;
@@ -104,19 +96,29 @@ component MenuItem inherits Rectangle {
     }
 }
 
-// Los controles de Fluent usan su azul y no se puede cambiar: estos usan el rojo de la app.
+// Fondo de los menús desplegables.
+component MenuSurface inherits Rectangle {
+    background: Palette.popup;
+    border-radius: Radius.md;
+    border-width: 1px;
+    border-color: Palette.line;
+    drop-shadow-blur: Shadow.blur;
+    drop-shadow-color: Shadow.color;
+}
 
-// Botón de texto principal (Añadir).
-component AccentButton inherits Rectangle {
+// Botón de texto en forma de píldora. `accent`: el principal (rojo); si no, gris.
+component PillButton inherits Rectangle {
     in property <string> text;
+    in property <bool> accent;
     in property <bool> enabled: true;
     callback clicked;
 
-    height: 32px;
-    min-width: label.preferred-width + 28px;
-    border-radius: 4px;
-    background: !root.enabled ? #ffffff14
-        : touch.pressed ? Palette.accent-pressed : touch.has-hover ? Palette.accent-hover : Palette.accent;
+    height: Sizes.field;
+    min-width: label.preferred-width + 2 * Space.lg;
+    border-radius: self.height / 2;
+    background: !root.enabled ? Palette.hover
+        : root.accent ? (touch.pressed ? Palette.accent-pressed : touch.has-hover ? Palette.accent-hover : Palette.accent)
+        : (touch.pressed ? Palette.pressed : touch.has-hover ? #ffffff1f : Palette.field);
     accessible-role: button;
     accessible-label: root.text;
     accessible-enabled: root.enabled;
@@ -124,8 +126,9 @@ component AccentButton inherits Rectangle {
 
     label := Text {
         text: root.text;
-        color: root.enabled ? Palette.text : #ffffff5c;
-        font-size: 14px;
+        color: root.enabled ? Palette.text : Palette.disabled;
+        font-size: Fonts.base;
+        font-weight: Fonts.bold;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -134,6 +137,89 @@ component AccentButton inherits Rectangle {
         enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+    }
+}
+
+// Campo de texto en forma de píldora, con un icono a la izquierda y menú de clic derecho
+// (cortar, copiar, pegar).
+component PillInput inherits Rectangle {
+    in property <string> icon;
+    in property <string> placeholder;
+    in property <bool> enabled: true;
+    in-out property <string> text;
+    callback accepted(string);
+
+    height: Sizes.field;
+    border-radius: self.height / 2;
+    background: input.has-focus ? #2e2e33 : touch.has-hover ? #2a2a2f : Palette.field;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Palette.text : Palette.line;
+
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+
+    ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: "Cortar";
+                activated => { input.cut(); }
+            }
+            MenuItem {
+                title: "Copiar";
+                activated => { input.copy(); }
+            }
+            MenuItem {
+                title: "Pegar";
+                activated => { input.paste(); }
+            }
+            MenuItem {
+                title: "Seleccionar todo";
+                activated => { input.select-all(); }
+            }
+        }
+
+        HorizontalLayout {
+            padding-left: Space.md;
+            padding-right: Space.md;
+            spacing: Space.sm;
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    source: root.icon;
+                    size: Sizes.icon-sm;
+                    color: input.has-focus ? Palette.text : Palette.muted;
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                clip: true;
+                input := TextInput {
+                    width: 100%;
+                    height: 100%;
+                    vertical-alignment: center;
+                    text <=> root.text;
+                    enabled: root.enabled;
+                    color: root.enabled ? Palette.text : Palette.muted;
+                    font-size: Fonts.base;
+                    single-line: true;
+                    selection-background-color: Palette.accent;
+                    accessible-role: text-input;
+                    accessible-label: root.placeholder;
+                    accepted => { root.accepted(self.text); }
+                }
+                if root.text == "": Text {
+                    width: 100%;
+                    height: 100%;
+                    vertical-alignment: center;
+                    text: root.placeholder;
+                    color: Palette.subtle;
+                    font-size: Fonts.base;
+                    overflow: elide;
+                }
+            }
+        }
     }
 }
 
@@ -171,23 +257,27 @@ component AccentSlider inherits Rectangle {
         width: parent.width - 14px;
         height: 4px;
         border-radius: 2px;
-        background: #ffffff26;
+        background: Palette.track;
     }
+    // Como en Spotify: la parte llena es blanca y se vuelve roja al pasar el ratón.
     Rectangle {
         x: track.x;
         y: track.y;
         width: track.width * root.value / root.maximum;
         height: track.height;
         border-radius: 2px;
-        background: Palette.accent;
+        background: touch.has-hover || touch.pressed ? Palette.accent : Palette.text;
     }
     Rectangle {
+        visible: touch.has-hover || touch.pressed;
         x: track.x + track.width * root.value / root.maximum - self.width / 2;
         y: (parent.height - self.height) / 2;
-        width: touch.pressed ? 16px : 14px;
+        width: 14px;
         height: self.width;
         border-radius: self.width / 2;
-        background: touch.pressed ? Palette.accent-pressed : touch.has-hover ? Palette.accent-hover : Palette.accent;
+        background: Palette.text;
+        drop-shadow-blur: 4px;
+        drop-shadow-color: #00000080;
     }
 
     touch := TouchArea {
@@ -220,7 +310,7 @@ component AccentCheckBox inherits Rectangle {
     in-out property <bool> checked;
     callback toggled;
 
-    height: 30px;
+    height: 34px;
     accessible-role: checkbox;
     accessible-label: root.text;
     accessible-checkable: true;
@@ -233,25 +323,20 @@ component AccentCheckBox inherits Rectangle {
     }
 
     HorizontalLayout {
-        spacing: 10px;
+        spacing: Space.sm;
         alignment: start;
         Rectangle {
-            width: 18px;
-            height: 18px;
+            width: 20px;
+            height: 20px;
             y: (parent.height - self.height) / 2;
-            border-radius: 4px;
+            border-radius: 5px;
             background: !root.checked ? transparent : touch.has-hover ? Palette.accent-hover : Palette.accent;
-            border-width: root.checked ? 0px : 1.5px;
-            border-color: touch.has-hover ? #ffffffb0 : #ffffff80;
-            Path {
-                visible: root.checked;
-                width: 12px;
-                height: 12px;
-                viewbox-width: 12;
-                viewbox-height: 12;
-                commands: "M 2 6.5 L 5 9.5 L 10.5 3";
-                stroke: Palette.text;
-                stroke-width: 1.8px;
+            border-width: root.checked ? 0px : 2px;
+            border-color: touch.has-hover ? Palette.text : Palette.muted;
+            if root.checked: Icon {
+                source: Icons.check;
+                size: 16px;
+                color: Palette.on-accent;
             }
         }
         Text {
@@ -270,13 +355,13 @@ component AccentCheckBox inherits Rectangle {
 component Cover inherits Rectangle {
     in property <image> source;
     in property <bool> has-image;
-    in property <length> size: 56px;
+    in property <length> size: Sizes.cover;
 
     width: root.size;
     height: root.size;
-    border-radius: 8px;
+    border-radius: Radius.sm;
     clip: true;
-    background: #2a2a31;
+    background: #2a2a30;
 
     if root.has-image: Image {
         width: 100%;
@@ -284,13 +369,10 @@ component Cover inherits Rectangle {
         source: root.source;
         image-fit: cover;
     }
-    if !root.has-image: Path {
-        width: root.size * 0.45;
-        height: root.size * 0.45;
-        viewbox-width: 24;
-        viewbox-height: 24;
-        commands: Icons.note;
-        fill: Palette.muted;
+    if !root.has-image: Icon {
+        source: Icons.note;
+        size: root.size * 0.45;
+        color: Palette.subtle;
     }
 }
 
@@ -302,9 +384,9 @@ component PlaylistRow inherits Rectangle {
     callback reset-image();
     callback remove();
 
-    height: 76px;
-    border-radius: 12px;
-    background: root.item.playing ? #ff3b3b1f : row-touch.has-hover ? #ffffff0d : transparent;
+    height: Sizes.cover + 2 * Space.xs;
+    border-radius: Radius.md;
+    background: root.item.playing ? Palette.accent-soft : row-touch.has-hover ? Palette.hover : transparent;
 
     row-touch := TouchArea {
         mouse-cursor: pointer;
@@ -312,8 +394,9 @@ component PlaylistRow inherits Rectangle {
     }
 
     HorizontalLayout {
-        padding: 10px;
-        spacing: 12px;
+        padding: Space.xs;
+        padding-right: Space.sm;
+        spacing: Space.md;
 
         Cover {
             source: root.item.cover;
@@ -322,19 +405,19 @@ component PlaylistRow inherits Rectangle {
 
         VerticalLayout {
             alignment: center;
-            spacing: 2px;
+            spacing: Space.xxs;
             horizontal-stretch: 1;
             Text {
                 text: root.item.name;
-                color: Palette.text;
-                font-size: 15px;
-                font-weight: 600;
+                color: root.item.playing ? Palette.accent : Palette.text;
+                font-size: Fonts.md;
+                font-weight: Fonts.semibold;
                 overflow: elide;
             }
             Text {
                 text: root.item.playing ? "Sonando" + (root.item.subtitle != "" ? " · " + root.item.subtitle : "") : root.item.subtitle;
-                color: root.item.playing ? Palette.error : Palette.muted;
-                font-size: 12px;
+                color: Palette.muted;
+                font-size: Fonts.sm;
                 overflow: elide;
             }
         }
@@ -345,6 +428,8 @@ component PlaylistRow inherits Rectangle {
                 icon: root.item.playing ? Icons.stop : Icons.play;
                 label: (root.item.playing ? "Detener " : "Reproducir ") + root.item.name;
                 accent: true;
+                size: Sizes.control-lg;
+                icon-size: 28px;
                 clicked => { root.play(); }
             }
         }
@@ -359,34 +444,31 @@ component PlaylistRow inherits Rectangle {
     }
 
     menu := PopupWindow {
-        x: root.width - 206px;
-        y: root.height - 10px;
-        width: 196px;
+        x: root.width - self.width - Space.sm;
+        y: root.height - Space.sm;
+        width: 240px;
 
-        Rectangle {
-            background: Palette.popup;
-            border-radius: 10px;
-            border-width: 1px;
-            border-color: #ffffff1a;
-            drop-shadow-blur: 16px;
-            drop-shadow-color: #00000099;
-
+        MenuSurface {
             VerticalLayout {
-                padding: 6px;
+                padding: Space.xxs;
                 MenuItem {
                     text: "Cambiar nombre…";
+                    icon: Icons.edit;
                     clicked => { root.rename(); }
                 }
                 MenuItem {
                     text: "Cambiar imagen…";
+                    icon: Icons.image;
                     clicked => { root.change-image(); }
                 }
                 if root.item.custom-icon: MenuItem {
                     text: "Usar portada de YouTube";
+                    icon: Icons.image;
                     clicked => { root.reset-image(); }
                 }
                 MenuItem {
                     text: "Eliminar";
+                    icon: Icons.delete;
                     danger: true;
                     clicked => { root.remove(); }
                 }
@@ -395,15 +477,15 @@ component PlaylistRow inherits Rectangle {
     }
 }
 
-// Botón pequeño de texto (minutos del temporizador).
+// Botón pequeño de texto en píldora (minutos del temporizador).
 component Chip inherits Rectangle {
     in property <string> text;
     callback clicked;
 
-    height: 30px;
-    min-width: 44px;
-    border-radius: 15px;
-    background: touch.pressed ? #ffffff26 : touch.has-hover ? #ffffff1f : #ffffff12;
+    height: 34px;
+    min-width: 56px;
+    border-radius: self.height / 2;
+    background: touch.pressed ? Palette.pressed : touch.has-hover ? #ffffff1f : Palette.hover;
     accessible-role: button;
     accessible-label: root.text;
     accessible-action-default => { root.clicked(); }
@@ -411,7 +493,8 @@ component Chip inherits Rectangle {
     Text {
         text: root.text;
         color: Palette.text;
-        font-size: 13px;
+        font-size: Fonts.sm;
+        font-weight: Fonts.semibold;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -422,36 +505,47 @@ component Chip inherits Rectangle {
     }
 }
 
-// Una canción de la cola.
+// Una canción de la cola. La que suena lleva unas barras de ecualizador en vez del número.
 component QueueRow inherits Rectangle {
     in property <int> number;
     in property <string> title;
     in property <bool> current;
     callback clicked;
 
-    height: 40px;
-    border-radius: 8px;
-    background: root.current ? #ff3b3b26 : touch.has-hover ? #ffffff0d : transparent;
+    height: 48px;
+    border-radius: Radius.md;
+    background: touch.has-hover ? Palette.hover : transparent;
     accessible-role: button;
     accessible-label: root.title;
     accessible-action-default => { root.clicked(); }
 
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 10px;
-        Text {
-            width: 28px;
-            text: root.current ? "▶" : root.number;
-            color: root.current ? Palette.error : Palette.muted;
-            font-size: 12px;
-            horizontal-alignment: right;
-            vertical-alignment: center;
+        padding-left: Space.sm;
+        padding-right: Space.sm;
+        spacing: Space.md;
+        Rectangle {
+            width: 36px;
+            if root.current: Icon {
+                x: parent.width - self.width;
+                source: Icons.playing;
+                size: Sizes.icon-sm;
+                color: Palette.accent;
+            }
+            if !root.current: Text {
+                width: 100%;
+                height: 100%;
+                text: root.number;
+                color: Palette.muted;
+                font-size: Fonts.sm;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
         }
         Text {
             text: root.title;
-            color: root.current ? Palette.error : Palette.text;
-            font-weight: root.current ? 600 : 400;
+            color: root.current ? Palette.accent : Palette.text;
+            font-size: Fonts.base;
+            font-weight: root.current ? Fonts.semibold : Fonts.regular;
             overflow: elide;
             vertical-alignment: center;
             horizontal-stretch: 1;
@@ -474,28 +568,28 @@ component CommandBox inherits VerticalLayout {
     // depende de la sesión. Devuelve si lo logró.
     callback copy(string) -> bool;
 
-    spacing: 6px;
+    spacing: Space.xs;
     Text {
         text: root.label;
         color: root.danger ? Palette.error : Palette.text;
-        font-weight: 600;
+        font-weight: Fonts.semibold;
     }
     HorizontalLayout {
-        spacing: 8px;
+        spacing: Space.xs;
         Rectangle {
             horizontal-stretch: 1;
-            background: #0c0c10;
-            border-radius: 8px;
+            background: Palette.base;
+            border-radius: Radius.md;
             border-width: 1px;
-            border-color: #ffffff1a;
+            border-color: Palette.line;
             HorizontalLayout {
-                padding: 10px;
+                padding: Space.sm;
                 input := TextInput {
                     text: root.command;
                     read-only: true;
                     wrap: word-wrap;
-                    font-family: "monospace";
-                    font-size: 12px;
+                    font-family: Fonts.mono;
+                    font-size: Fonts.sm;
                     color: Palette.text;
                     selection-background-color: Palette.accent;
                 }
@@ -503,7 +597,7 @@ component CommandBox inherits VerticalLayout {
         }
         VerticalLayout {
             alignment: center;
-            Button {
+            PillButton {
                 text: root.state == 1 ? "¡Copiado!" : root.state == 2 ? "Selecciónalo" : "Copiar";
                 clicked => {
                     if root.copy(root.command) {
@@ -532,8 +626,9 @@ export component Vestigium inherits Window {
     preferred-height: 600px;
     min-width: 380px;
     min-height: 420px;
-    background: Palette.bg;
-    default-font-size: 14px;
+    background: Palette.base;
+    default-font-family: Fonts.text;
+    default-font-size: Fonts.base;
 
     in property <[PlaylistItem]> playlists;
     in-out property <string> url-text;
@@ -587,16 +682,16 @@ export component Vestigium inherits Window {
     VerticalLayout {
         // Encabezado: título + campo para pegar el enlace
         VerticalLayout {
-            padding: 16px;
-            padding-bottom: 10px;
-            spacing: 12px;
+            padding: Space.md;
+            padding-bottom: Space.sm;
+            spacing: Space.sm;
 
             HorizontalLayout {
-                spacing: 10px;
+                spacing: Space.sm;
                 // El icono de la app: un vinilo cuyos surcos son una huella (assets/generar-icono.py).
                 Image {
-                    width: 36px;
-                    height: 36px;
+                    width: 40px;
+                    height: 40px;
                     source: root.experimental ? @image-url("../assets/vestigium-officina.svg") : @image-url("../assets/vestigium.svg");
                 }
                 VerticalLayout {
@@ -604,53 +699,42 @@ export component Vestigium inherits Window {
                     horizontal-stretch: 1;
                     Text {
                         text: root.app-name;
-                        font-size: 20px;
-                        font-weight: 700;
+                        font-family: Fonts.display;
+                        font-size: Fonts.lg;
+                        font-weight: Fonts.bold;
                         color: Palette.text;
                     }
                     Text {
                         text: root.motto;
-                        font-size: 12px;
+                        font-size: Fonts.sm;
                         font-italic: true;
                         // La Officina se distingue en ámbar, como su icono.
-                        color: root.experimental ? #f5a524 : Palette.muted;
+                        color: root.experimental ? Palette.officina : Palette.muted;
                     }
                 }
-                IconButton {
-                    icon: Icons.more;
-                    label: "Menú";
-                    size: 30px;
-                    clicked => { app-menu.show(); }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: Icons.more-vert;
+                        label: "Menú";
+                        clicked => { app-menu.show(); }
+                    }
                 }
             }
 
             HorizontalLayout {
-                spacing: 8px;
-                // El LineEdit de Fluent (con su menú de clic derecho), con la línea de foco en
-                // rojo en vez de azul: se dibuja encima con la misma forma.
-                Rectangle {
+                spacing: Space.xs;
+                PillInput {
                     horizontal-stretch: 1;
-                    min-height: url-edit.min-height;
-                    url-edit := LineEdit {
-                        width: 100%;
-                        height: 100%;
-                        placeholder-text: "Pega aquí el enlace de una lista…";
-                        text <=> root.url-text;
-                        enabled: !root.busy;
-                        accepted(text) => { root.add(text); }
-                    }
-                    Rectangle {
-                        visible: url-edit.has-focus;
-                        x: 4px;
-                        y: parent.height - self.height;
-                        width: parent.width - 8px;
-                        height: 2px;
-                        border-radius: 1px;
-                        background: Palette.accent;
-                    }
+                    icon: Icons.link;
+                    placeholder: "Pega aquí el enlace de una lista…";
+                    text <=> root.url-text;
+                    enabled: !root.busy;
+                    accepted(text) => { root.add(text); }
                 }
-                AccentButton {
+                PillButton {
                     text: root.busy ? "Buscando…" : "Añadir";
+                    accent: true;
                     enabled: !root.busy && root.url-text != "";
                     clicked => { root.add(root.url-text); }
                 }
@@ -659,36 +743,32 @@ export component Vestigium inherits Window {
             if root.message != "": Text {
                 text: root.message;
                 wrap: word-wrap;
-                font-size: 12px;
+                font-size: Fonts.sm;
                 color: root.message-is-error ? Palette.error : Palette.ok;
             }
         }
 
         app-menu := PopupWindow {
-            x: root.width - 226px;
-            y: 44px;
-            width: 210px;
+            x: root.width - self.width - Space.md;
+            y: 56px;
+            width: 250px;
 
-            Rectangle {
-                background: Palette.popup;
-                border-radius: 10px;
-                border-width: 1px;
-                border-color: #ffffff1a;
-                drop-shadow-blur: 16px;
-                drop-shadow-color: #00000099;
-
+            MenuSurface {
                 VerticalLayout {
-                    padding: 6px;
+                    padding: Space.xxs;
                     MenuItem {
                         text: "Borrar caché";
+                        icon: Icons.delete;
                         clicked => { root.clear-cache(); }
                     }
                     MenuItem {
                         text: "Desinstalar…";
+                        icon: Icons.close;
                         clicked => { root.show-uninstall(); }
                     }
                     MenuItem {
                         text: "Borrar todos mis datos…";
+                        icon: Icons.delete;
                         danger: true;
                         clicked => { root.purge(); }
                     }
@@ -697,16 +777,19 @@ export component Vestigium inherits Window {
         }
 
         // Listas guardadas
-        if root.playlists.length == 0: Rectangle {
+        Rectangle {
             vertical-stretch: 1;
-            VerticalLayout {
+            background: Palette.bg;
+            border-radius: Radius.lg;
+
+            if root.playlists.length == 0: VerticalLayout {
                 alignment: center;
-                padding: 32px;
-                spacing: 8px;
+                padding: Space.xl;
+                spacing: Space.xs;
                 Text {
                     text: "Aún no tienes listas";
-                    font-size: 16px;
-                    font-weight: 600;
+                    font-size: Fonts.lg;
+                    font-weight: Fonts.bold;
                     color: Palette.text;
                     horizontal-alignment: center;
                 }
@@ -717,61 +800,60 @@ export component Vestigium inherits Window {
                     horizontal-alignment: center;
                 }
             }
-        }
-        if root.playlists.length > 0: ListView {
-            vertical-stretch: 1;
-            for item in root.playlists: VerticalLayout {
-                padding-left: 8px;
-                padding-right: 8px;
-                padding-bottom: 4px;
-                PlaylistRow {
-                    item: item;
-                    play => { root.play(item.id); }
-                    rename => { root.rename(item.id); }
-                    change-image => { root.change-image(item.id); }
-                    reset-image => { root.reset-image(item.id); }
-                    remove => { root.remove(item.id); }
+            if root.playlists.length > 0: ListView {
+                for item in root.playlists: VerticalLayout {
+                    padding-left: Space.xs;
+                    padding-right: Space.xs;
+                    padding-top: Space.xxs;
+                    PlaylistRow {
+                        item: item;
+                        play => { root.play(item.id); }
+                        rename => { root.rename(item.id); }
+                        change-image => { root.change-image(item.id); }
+                        reset-image => { root.reset-image(item.id); }
+                        remove => { root.remove(item.id); }
+                    }
                 }
             }
         }
 
         // Barra de lo que está sonando
         if root.now-active: Rectangle {
-            height: 68px;
-            background: Palette.surface;
+            height: Sizes.bar;
+            background: Palette.base;
 
             HorizontalLayout {
-                padding-left: 12px;
-                padding-right: 8px;
-                spacing: 2px;
+                padding-left: Space.sm;
+                padding-right: Space.xs;
+                spacing: Space.xxs;
 
                 // Portada y título: abren la cola.
                 Rectangle {
                     horizontal-stretch: 1;
                     HorizontalLayout {
-                        spacing: 10px;
+                        spacing: Space.sm;
                         VerticalLayout {
                             alignment: center;
                             Cover {
-                                size: 44px;
+                                size: Sizes.cover-bar;
                                 source: root.now-cover;
                                 has-image: root.now-has-cover;
                             }
                         }
                         VerticalLayout {
                             alignment: center;
-                            spacing: 2px;
+                            spacing: Space.xxs;
                             horizontal-stretch: 1;
                             Text {
                                 text: root.now-title;
                                 color: Palette.text;
-                                font-weight: 600;
+                                font-weight: Fonts.semibold;
                                 overflow: elide;
                             }
                             Text {
                                 text: root.now-list + (root.sleep-min > 0 ? " · se apaga en " + root.sleep-min + " min" : "");
                                 color: Palette.muted;
-                                font-size: 12px;
+                                font-size: Fonts.sm;
                                 overflow: elide;
                             }
                         }
@@ -797,9 +879,9 @@ export component Vestigium inherits Window {
                     IconButton {
                         icon: root.now-paused ? Icons.play : Icons.pause;
                         label: root.now-paused ? "Reanudar" : "Pausa";
-                        accent: true;
-                        size: 42px;
-                        icon-size: 24px;
+                        primary: true;
+                        size: Sizes.control-lg;
+                        icon-size: 28px;
                         clicked => { root.play-pause(); }
                     }
                 }
@@ -822,7 +904,7 @@ export component Vestigium inherits Window {
                 VerticalLayout {
                     alignment: center;
                     IconButton {
-                        icon: Icons.more;
+                        icon: Icons.more-vert;
                         label: "Opciones de reproducción";
                         clicked => { bar-menu.show(); }
                     }
@@ -832,42 +914,35 @@ export component Vestigium inherits Window {
             // Opciones de reproducción. Solo se cierra al hacer clic fuera: así se puede mover el volumen.
             bar-menu := PopupWindow {
                 close-policy: PopupClosePolicy.close-on-click-outside;
-                x: parent.width - self.width - 8px;
-                y: -self.height - 6px;
-                width: 270px;
+                x: parent.width - self.width - Space.xs;
+                y: -self.height - Space.xs;
+                width: 300px;
 
-                Rectangle {
-                    background: Palette.popup;
-                    border-radius: 10px;
-                    border-width: 1px;
-                    border-color: #ffffff1a;
-                    drop-shadow-blur: 16px;
-                    drop-shadow-color: #00000099;
-
+                MenuSurface {
                     VerticalLayout {
-                        padding: 8px;
-                        spacing: 6px;
+                        padding: Space.xs;
+                        spacing: Space.xs;
 
                         MenuItem {
                             text: "Ver cola";
+                            icon: Icons.queue;
                             clicked => {
                                 bar-menu.close();
                                 root.open-queue();
                             }
                         }
-                        Rectangle { height: 1px; background: #ffffff14; }
+                        Rectangle { height: 1px; background: Palette.line; }
                         HorizontalLayout {
-                            padding-left: 10px;
-                            padding-right: 6px;
-                            spacing: 8px;
-                            Path {
-                                width: 18px;
-                                height: 18px;
-                                y: (parent.height - self.height) / 2;
-                                viewbox-width: 24;
-                                viewbox-height: 24;
-                                commands: Icons.volume;
-                                fill: Palette.muted;
+                            padding-left: Space.sm;
+                            padding-right: Space.xs;
+                            spacing: Space.sm;
+                            VerticalLayout {
+                                alignment: center;
+                                Icon {
+                                    source: root.now-volume == 0 ? Icons.volume-off : Icons.volume;
+                                    size: Sizes.icon-sm;
+                                    color: Palette.muted;
+                                }
                             }
                             AccentSlider {
                                 label: "Volumen";
@@ -878,31 +953,38 @@ export component Vestigium inherits Window {
                                 width: 28px;
                                 text: Math.round(root.now-volume);
                                 color: Palette.muted;
-                                font-size: 12px;
+                                font-size: Fonts.xs;
                                 horizontal-alignment: right;
                                 vertical-alignment: center;
                             }
                         }
                         HorizontalLayout {
-                            padding-left: 10px;
+                            padding-left: Space.sm;
                             AccentCheckBox {
                                 text: "Igualar volumen";
                                 checked <=> root.normalize;
                                 toggled => { root.set-normalize(self.checked); }
                             }
                         }
-                        Rectangle { height: 1px; background: #ffffff14; }
+                        Rectangle { height: 1px; background: Palette.line; }
                         HorizontalLayout {
-                            padding-left: 10px;
+                            padding-left: Space.sm;
+                            spacing: Space.xs;
+                            Icon {
+                                source: Icons.sleep;
+                                size: 18px;
+                                color: root.sleep-min > 0 ? Palette.accent : Palette.muted;
+                            }
                             Text {
-                            text: root.sleep-min > 0 ? "Se apaga en " + root.sleep-min + " min" : "Apagar la música en";
-                            color: root.sleep-min > 0 ? Palette.error : Palette.muted;
-                            font-size: 12px;
+                                text: root.sleep-min > 0 ? "Se apaga en " + root.sleep-min + " min" : "Apagar la música en";
+                                color: root.sleep-min > 0 ? Palette.accent : Palette.muted;
+                                font-size: Fonts.sm;
+                                vertical-alignment: center;
                             }
                         }
                         HorizontalLayout {
-                            padding-left: 8px;
-                            spacing: 6px;
+                            padding-left: Space.xs;
+                            spacing: Space.xs;
                             alignment: start;
                             // Sin `for`: el backend de pruebas ubica mal los elementos repetidos dentro de un
                             // PopupWindow, y así los tests de clics pueden pulsarlos.
@@ -938,7 +1020,7 @@ export component Vestigium inherits Window {
                         // Siempre creado (oculto sin temporizador) por la misma razón que los minutos.
                         MenuItem {
                             visible: root.sleep-min > 0;
-                            height: self.visible ? 34px : 0px;
+                            height: self.visible ? Sizes.menu-item : 0px;
                             text: "Quitar temporizador";
                             danger: true;
                             clicked => {
@@ -957,34 +1039,36 @@ export component Vestigium inherits Window {
         y: 0;
         width: root.width;
         height: root.height;
-        background: #000000b3;
+        background: Palette.scrim;
 
         TouchArea {
             clicked => { root.close-queue(); }
         }
 
         Rectangle {
-            x: 16px;
-            y: 16px;
-            width: root.width - 32px;
-            height: root.height - 32px;
+            x: Space.md;
+            y: Space.md;
+            width: root.width - 2 * Space.md;
+            height: root.height - 2 * Space.md;
             background: Palette.surface;
-            border-radius: 14px;
+            border-radius: Radius.xl;
             border-width: 1px;
-            border-color: #ffffff1a;
+            border-color: Palette.line;
+            drop-shadow-blur: Shadow.blur;
+            drop-shadow-color: Shadow.color;
 
             TouchArea {}
 
             VerticalLayout {
-                padding: 12px;
-                spacing: 8px;
+                padding: Space.md;
+                spacing: Space.xs;
 
                 HorizontalLayout {
-                    padding-left: 6px;
+                    padding-left: Space.xs;
                     Text {
                         text: root.queue.length > 0 ? "Cola · " + root.queue.length + " canciones" : "Cola";
-                        font-size: 17px;
-                        font-weight: 700;
+                        font-size: Fonts.lg;
+                        font-weight: Fonts.bold;
                         color: Palette.text;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
@@ -1021,7 +1105,7 @@ export component Vestigium inherits Window {
         y: 0;
         width: root.width;
         height: root.height;
-        background: #000000b3;
+        background: Palette.scrim;
 
         // Bloquea los clics a lo que hay detrás; un clic fuera del panel lo cierra.
         TouchArea {
@@ -1029,25 +1113,27 @@ export component Vestigium inherits Window {
         }
 
         Rectangle {
-            x: 16px;
-            width: root.width - 32px;
+            x: Space.md;
+            width: root.width - 2 * Space.md;
             y: (root.height - self.height) / 2;
             height: panel.preferred-height;
             background: Palette.surface;
-            border-radius: 14px;
+            border-radius: Radius.xl;
             border-width: 1px;
-            border-color: #ffffff1a;
+            border-color: Palette.line;
+            drop-shadow-blur: Shadow.blur;
+            drop-shadow-color: Shadow.color;
 
             TouchArea {}
 
             panel := VerticalLayout {
-                padding: 18px;
-                spacing: 14px;
+                padding: Space.lg;
+                spacing: Space.md;
 
                 Text {
-                    text: "Desinstalar Vestigium";
-                    font-size: 17px;
-                    font-weight: 700;
+                    text: "Desinstalar " + root.app-name;
+                    font-size: Fonts.lg;
+                    font-weight: Fonts.bold;
                     color: Palette.text;
                 }
                 Text {
@@ -1068,7 +1154,7 @@ export component Vestigium inherits Window {
                 }
                 HorizontalLayout {
                     alignment: end;
-                    Button {
+                    PillButton {
                         text: "Cerrar";
                         clicked => { root.uninstall-open = false; }
                     }

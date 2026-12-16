@@ -1,0 +1,102 @@
+// *Ornatus*: el atuendo, el adorno. Los valores de diseño de toda la interfaz, en un solo
+// sitio: colores, letras, espaciados, radios, sombras y tamaños. Para cambiar el aspecto de la
+// app se cambia aquí, no en cada componente.
+//
+// La idea: un reproductor moderno y oscuro, al estilo de Spotify (fondo casi negro, paneles
+// redondeados, botones en píldora y círculo), con el rojo de la etiqueta del icono como acento.
+
+// Las letras, incluidas en el programa (ui/litterae, licencia OFL): se ven igual en cualquier
+// equipo. Cinzel, con aire de inscripción romana, solo para el nombre y los títulos; Inter,
+// moderna y muy legible, para todo lo demás.
+import "litterae/Cinzel-Regular.ttf";
+import "litterae/Cinzel-Bold.ttf";
+import "litterae/Inter-Regular.ttf";
+import "litterae/Inter-SemiBold.ttf";
+import "litterae/Inter-Bold.ttf";
+
+export global Palette {
+    // Fondos, del más hondo al más alto.
+    out property <color> base: #000000; // la ventana, detrás de los paneles
+    out property <color> bg: #121214; // el panel principal
+    out property <color> surface: #1c1c20; // diálogos y tarjetas
+    out property <color> popup: #28282d; // menús
+    out property <color> field: #242428; // campos de texto
+
+    // Capas translúcidas: funcionan sobre cualquier fondo.
+    out property <color> hover: #ffffff12;
+    out property <color> pressed: #ffffff24;
+    out property <color> line: #ffffff1a; // bordes y separadores
+    out property <color> scrim: #000000bf; // detrás de un diálogo
+    out property <color> track: #ffffff33; // el riel de un deslizador
+
+    // Texto.
+    out property <color> text: #ffffff;
+    out property <color> muted: #b3b3b8; // secundario: subtítulos, número de canciones
+    out property <color> subtle: #7c7c85; // terciario: pistas, créditos
+    out property <color> disabled: #ffffff4d;
+
+    // El acento: el rojo de la etiqueta del icono.
+    out property <color> accent: #ff3b47;
+    out property <color> accent-hover: #ff5c66;
+    out property <color> accent-pressed: #d6303b;
+    out property <color> accent-soft: #ff3b4729; // fondo de lo que suena
+    out property <color> on-accent: #ffffff;
+
+    // El ámbar de Vestigium Officina, como su icono.
+    out property <color> officina: #f5a524;
+
+    // Mensajes.
+    out property <color> ok: #6fd38a;
+    out property <color> error: #ff6b72;
+}
+
+export global Fonts {
+    out property <string> display: "Cinzel";
+    out property <string> text: "Inter";
+    out property <string> mono: "monospace";
+
+    out property <length> xs: 12px; // créditos, números de la cola
+    out property <length> sm: 13px; // subtítulos
+    out property <length> base: 15px; // el texto normal
+    out property <length> md: 16px; // nombres de listas y canciones
+    out property <length> lg: 20px; // títulos de diálogo
+    out property <length> xl: 26px; // el nombre de la app
+    out property <length> display-size: 40px; // títulos de sección
+
+    out property <int> regular: 400;
+    out property <int> semibold: 600;
+    out property <int> bold: 700;
+}
+
+export global Space {
+    out property <length> xxs: 4px;
+    out property <length> xs: 8px;
+    out property <length> sm: 12px;
+    out property <length> md: 16px;
+    out property <length> lg: 24px;
+    out property <length> xl: 32px;
+}
+
+export global Radius {
+    out property <length> sm: 6px; // portadas pequeñas, casillas
+    out property <length> md: 8px; // filas, menús
+    out property <length> lg: 12px; // paneles
+    out property <length> xl: 16px; // diálogos
+}
+
+export global Shadow {
+    out property <length> blur: 24px;
+    out property <color> color: #000000b0;
+}
+
+export global Sizes {
+    out property <length> control: 40px; // botones normales
+    out property <length> control-lg: 48px; // el ▶ principal
+    out property <length> field: 44px; // campo de texto y botones de texto
+    out property <length> icon: 24px;
+    out property <length> icon-sm: 20px;
+    out property <length> cover: 64px; // portada de una lista
+    out property <length> cover-bar: 56px; // portada en la barra inferior
+    out property <length> bar: 88px; // la barra inferior
+    out property <length> menu-item: 40px;
+}
