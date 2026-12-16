@@ -360,6 +360,14 @@ fn meta_get(meta: &Json, key: &str) -> Option<String> {
     meta.as_object()?.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).and_then(|(_, v)| v.as_str()).map(str::to_owned)
 }
 
+/// Publica en mpv qué video es cada URL precargada ([`crate::queue::IDS_PROP`]): la ventana lo
+/// usa para mostrar la cola y la portada.
+pub async fn publish_ids(mpv: &Mpv, iface: &InterfaceRef<Player>) {
+    let ids: serde_json::Map<String, Json> =
+        iface.get().await.state.resolved.iter().map(|(url, r)| (url.clone(), Json::from(r.id.clone()))).collect();
+    let _ = mpv.command(json!(["set_property", crate::queue::IDS_PROP, ids])).await;
+}
+
 pub async fn handle_event(iface: &InterfaceRef<Player>, mpv: &Mpv, ev: Event) -> zbus::Result<()> {
     let em = iface.signal_emitter();
     let (name, data) = match ev {

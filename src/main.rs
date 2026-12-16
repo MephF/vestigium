@@ -10,7 +10,7 @@ use tokio::process::Command;
 use tokio::signal::unix::{SignalKind, signal};
 use ytm_lite::mpris::{self, OBSERVED, PATH, Player, Root, State};
 use ytm_lite::prefetch::Stream;
-use ytm_lite::{APP, cleanup, doctor, instance, log, mpv, prefetch, store, warm};
+use ytm_lite::{APP, cleanup, doctor, instance, log, mpv, prefetch, queue, settings, store, warm};
 
 const BUS_NAME: &str = "org.mpris.MediaPlayer2.ytm_lite";
 
@@ -24,6 +24,11 @@ Uso:
   ytm-lite pause                     Pausa / reanuda
   ytm-lite next | prev               Canción siguiente / anterior
   ytm-lite status                    Muestra qué está sonando
+  ytm-lite queue                     Muestra la cola de canciones
+  ytm-lite jump <n>                  Salta a la canción n de la cola
+  ytm-lite volume [<0-100>]          Muestra o cambia el volumen (se recuerda)
+  ytm-lite normalize [on|off]        Iguala el volumen entre canciones (activado por defecto)
+  ytm-lite sleep [<minutos>|off]     Detiene la música dentro de unos minutos
   ytm-lite log [<n>]                 Muestra los últimos n errores registrados (30 por defecto)
   ytm-lite doctor                    Comprueba que mpv, yt-dlp y YouTube funcionan
 
@@ -127,6 +132,17 @@ async fn main() -> ExitCode {
             }
         }
         Some("status") => status(&paths).await,
+        Some("queue") => print_queue(&paths).await,
+        Some("jump") => match args.get(1).and_then(|n| n.parse::<usize>().ok()).filter(|&n| n > 0) {
+            Some(n) => match instance::connect(&paths).await {
+                Some(mpv) => queue::request_jump(&mpv, n - 1).await,
+                None => Err("No hay nada sonando.".into()),
+            },
+            None => return fail(USAGE),
+        },
+        Some("volume") => volume(&paths, args.get(1)).await,
+        Some("normalize") => normalize(&paths, args.get(1)).await,
+        Some("sleep") => sleep_timer(&paths, args.get(1)).await,
         Some("add") => {
             let (url, name) = match &args[1..] {
                 [url] => (url, None),
@@ -193,6 +209,86 @@ async fn main() -> ExitCode {
         }
         Err(e) => fail(&e),
     }
+}
+
+async fn print_queue(paths: &instance::Paths) -> Result<(), String> {
+    let r = instance::running(paths).ok_or("No hay nada sonando.")?;
+    let mpv = instance::connect(paths).await.ok_or("No se pudo conectar con mpv")?;
+    let titles = store::list_id(&r.url)
+        .and_then(|id| store::load().into_iter().find(|p| p.id == id))
+        .map(|p| p.titles)
+        .unwrap_or_default();
+    // Sin println!: con `| head` la tubería se cierra antes y println! entraría en pánico.
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    for (i, entry) in queue::read(&mpv, &titles).await?.iter().enumerate() {
+        let mark = if entry.current { "▶" } else { " " };
+        if writeln!(out, "{mark} {:>3}  {}", i + 1, entry.title).is_err() {
+            break;
+        }
+    }
+    Ok(())
+}
+
+async fn volume(paths: &instance::Paths, value: Option<&String>) -> Result<(), String> {
+    let mpv = instance::connect(paths).await;
+    let Some(value) = value else {
+        let current = match &mpv {
+            Some(mpv) => mpv.get("volume").await.ok().and_then(|v| v.as_f64()),
+            None => settings::load().volume,
+        };
+        println!("Volumen: {}", current.map_or("100 (por defecto)".into(), |v| format!("{v:.0}")));
+        return Ok(());
+    };
+    let v: f64 = value.parse().ok().filter(|v| (0.0..=100.0).contains(v)).ok_or("El volumen va de 0 a 100.")?;
+    match mpv {
+        // El motor lo guarda al ver el cambio.
+        Some(mpv) => mpv.command(json!(["set_property", "volume", v.round()])).await.map(drop),
+        None => settings::update(|s| s.volume = Some(v.round())).map(drop),
+    }
+}
+
+async fn normalize(paths: &instance::Paths, value: Option<&String>) -> Result<(), String> {
+    let on = match value.map(String::as_str) {
+        None => {
+            let on = settings::load().normalize;
+            println!("Igualar volumen: {}", if on { "activado" } else { "desactivado" });
+            return Ok(());
+        }
+        Some("on") => true,
+        Some("off") => false,
+        Some(_) => return Err(USAGE.into()),
+    };
+    settings::update(|s| s.normalize = on)?;
+    if let Some(mpv) = instance::connect(paths).await {
+        // Se quita siempre antes de ponerlo, para no duplicarlo. Si no estaba, mpv da error.
+        let _ = mpv.command(json!(["af", "remove", settings::NORMALIZE_LABEL])).await;
+        if on {
+            mpv.command(json!(["af", "add", settings::normalize_af()])).await?;
+        }
+    }
+    Ok(())
+}
+
+async fn sleep_timer(paths: &instance::Paths, value: Option<&String>) -> Result<(), String> {
+    let mpv = instance::connect(paths).await.ok_or("No hay nada sonando.")?;
+    let minutes = match value.map(String::as_str) {
+        None => {
+            match queue::sleep_remaining(&mpv).await {
+                Some(secs) => println!("La música se detiene en {} min.", secs.div_ceil(60)),
+                None => println!("Sin temporizador."),
+            }
+            return Ok(());
+        }
+        Some("off") => None,
+        Some(m) => Some(m.parse::<u64>().ok().filter(|&m| (1..=24 * 60).contains(&m)).ok_or(USAGE)?),
+    };
+    queue::set_sleep(&mpv, minutes).await?;
+    match minutes {
+        Some(m) => println!("La música se detendrá en {m} min."),
+        None => println!("Temporizador quitado."),
+    }
+    Ok(())
 }
 
 /// Actualiza las listas (una o todas) y prepara su canción de arranque.
@@ -355,6 +451,8 @@ async fn play(paths: &instance::Paths, opts: Opts, toggle: bool) -> Result<(), S
     // horas (por defecto crea hasta 8 por núcleo, una por hilo que reserva memoria).
     .env("MALLOC_ARENA_MAX", "2")
     .arg(format!("--input-ipc-server={}", paths.socket.display()))
+    // Volumen recordado e igualar volumen; los argumentos del usuario van después y mandan.
+    .args(settings::mpv_args(&settings::load()))
     .args(&opts.mpv_args);
     if queue.is_some() {
         // mpv arranca vacío; ytm-lite le pasa la cola por IPC. Sale cuando la cola termina.
@@ -409,6 +507,10 @@ async fn run_bridge(
     for (i, prop) in OBSERVED.iter().enumerate() {
         mpv.observe(i as u64 + 1, prop).await?;
     }
+    // Peticiones de la ventana o de la terminal (saltar a una canción, temporizador).
+    let base = OBSERVED.len() as u64;
+    mpv.observe(base + 1, queue::JUMP_PROP).await?;
+    mpv.observe(base + 2, queue::SLEEP_PROP).await?;
     // Los errores de mpv (no puede abrir una URL, falla yt-dlp dentro de mpv…) van al registro.
     mpv.command(json!(["request_log_messages", "error"])).await?;
 
@@ -450,6 +552,7 @@ async fn run_bridge(
             let options = first.file_options();
             first.wait_ready().await; // solo espera si se preparó hace menos de 3 s
             iface.get_mut().await.state.resolved.insert(first.direct_url.clone(), first.info);
+            mpris::publish_ids(&mpv, &iface).await;
             mpv.command(json!(["loadfile", first.direct_url, "append-play", -1, options])).await?;
         }
         for (i, url) in q.urls.iter().enumerate() {
@@ -465,13 +568,18 @@ async fn run_bridge(
     let prefetcher = prefetch::Prefetcher::default();
     // Si mpv sale sin haber cargado ninguna canción, la lista no existe o es privada.
     let mut loaded = false;
-    let mut stopped_by_signal = false;
+    // Detenido a propósito (señal o temporizador): no es un error aunque no sonara nada.
+    let mut stopped = false;
+    let mut sleep_at: Option<tokio::time::Instant> = None;
+    let mut saved_volume = settings::load().volume;
     // Hasta que suena la primera canción no se lanza nada más con yt-dlp: competiría con ella.
     let mut started = false;
     loop {
         tokio::select! {
             ev = events.recv() => match ev {
                 None | Some(mpv::Event::Shutdown) => break,
+                // Los de `ipc_N` son clientes (la ventana, la terminal) que se desconectaron: no son fallos.
+                Some(mpv::Event::Log { prefix, .. }) if prefix.starts_with("ipc") => {}
                 Some(mpv::Event::Log { prefix, level, text }) => log::error(&format!("mpv [{prefix}] {level}: {text}")),
                 Some(ev) => {
                     // Precargar la siguiente al cambiar de canción, al expandirse la lista y al
@@ -503,6 +611,37 @@ async fn run_bridge(
                         }
                     }
                     if let mpv::Event::PropertyChange { name, data } = &ev {
+                        match name.as_str() {
+                            queue::JUMP_PROP => {
+                                if let Some(index) = queue::parse_jump(data) {
+                                    let (mpv, iface, prefetcher) = (mpv.clone(), iface.clone(), prefetcher.clone());
+                                    tokio::spawn(async move {
+                                        if let Err(e) = prefetcher.jump(&mpv, &iface, index).await {
+                                            log::error(&format!("saltar: {e}"));
+                                        }
+                                    });
+                                }
+                                continue;
+                            }
+                            queue::SLEEP_PROP => {
+                                let now = prefetch::now();
+                                sleep_at = data.as_u64().filter(|&at| at > now).map(|at| {
+                                    tokio::time::Instant::now() + Duration::from_secs(at - now)
+                                });
+                                continue;
+                            }
+                            // Se recuerda el volumen para la próxima sesión.
+                            "volume" => {
+                                let volume = data.as_f64().map(f64::round);
+                                if volume.is_some() && volume != saved_volume {
+                                    match settings::update(|s| s.volume = volume) {
+                                        Ok(_) => saved_volume = volume,
+                                        Err(e) => log::error(&format!("guardar el volumen: {e}")),
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
                         loaded |= name == "path" && data.as_str().is_some_and(|p| p.contains("v=") || p.contains("googlevideo"));
                         wants_prefetch = matches!(name.as_str(), "playlist-pos" | "playlist-count")
                             || (name == "pause" && data == &json!(false));
@@ -516,11 +655,22 @@ async fn run_bridge(
                 }
             },
             _ = child.wait() => break,
-            _ = sigterm.recv() => { stopped_by_signal = true; let _ = mpv.command(json!(["quit"])).await; }
-            _ = sigint.recv() => { stopped_by_signal = true; let _ = mpv.command(json!(["quit"])).await; }
+            _ = sigterm.recv() => { stopped = true; let _ = mpv.command(json!(["quit"])).await; }
+            _ = sigint.recv() => { stopped = true; let _ = mpv.command(json!(["quit"])).await; }
+            _ = async {
+                match sleep_at {
+                    Some(at) => tokio::time::sleep_until(at).await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                sleep_at = None;
+                stopped = true;
+                notify(&opts.icon, &opts.name, "Temporizador: música detenida");
+                let _ = mpv.command(json!(["quit"])).await;
+            }
         }
     }
-    if !loaded && !stopped_by_signal {
+    if !loaded && !stopped {
         let msg =
             "No se pudo cargar la lista. Revisa que el enlace esté completo y que la lista sea pública o no listada.";
         notify("dialog-error", &opts.name, msg);

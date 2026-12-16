@@ -7,6 +7,8 @@ pub mod log;
 pub mod mpris;
 pub mod mpv;
 pub mod prefetch;
+pub mod queue;
+pub mod settings;
 pub mod store;
 pub mod warm;
 

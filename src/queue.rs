@@ -1,0 +1,135 @@
+//! La cola vista desde fuera del motor (la ventana y `ytm-lite queue`), y las propiedades de mpv
+//! con las que se comunican con él.
+//!
+//! El motor cambia las entradas precargadas por su URL directa de googlevideo, que no dice qué
+//! video es: publica esa relación en [`IDS_PROP`]. Para pedirle cosas (saltar, temporizador) se
+//! escribe en propiedades `user-data` que el motor observa.
+
+use crate::mpv::Mpv;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+
+/// URL directa → ID de video, de las canciones precargadas. La escribe el motor.
+pub const IDS_PROP: &str = "user-data/ytm-lite/ids";
+/// `"<índice>:<marca>"`: el motor salta a esa entrada (resolviéndola antes si hace falta).
+/// La marca hace que pedir dos veces el mismo salto sea un cambio de valor.
+pub const JUMP_PROP: &str = "user-data/ytm-lite/jump";
+/// Momento (Unix, s) en que el motor detiene la música; 0 o ausente: sin temporizador.
+pub const SLEEP_PROP: &str = "user-data/ytm-lite/sleep-at";
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entry {
+    pub video_id: Option<String>,
+    pub title: String,
+    pub current: bool,
+}
+
+/// ID de video de una entrada de la cola.
+pub fn video_id_of(filename: &str, ids: &Value) -> Option<String> {
+    ids.get(filename).and_then(Value::as_str).map(str::to_owned).or_else(|| crate::store::video_id(filename))
+}
+
+/// Arma la cola a partir de la propiedad `playlist` de mpv. `titles`: los de la lista guardada;
+/// `current_title`: el que muestra mpv para la que suena.
+pub fn build(
+    playlist: &Value,
+    ids: &Value,
+    titles: &HashMap<String, String>,
+    current_title: Option<&str>,
+) -> Vec<Entry> {
+    let items = playlist.as_array().map(Vec::as_slice).unwrap_or_default();
+    items
+        .iter()
+        .enumerate()
+        .map(|(i, it)| {
+            let filename = it["filename"].as_str().unwrap_or_default();
+            let current = it["current"].as_bool() == Some(true);
+            let video_id = video_id_of(filename, ids);
+            let title = video_id
+                .as_ref()
+                .and_then(|id| titles.get(id).cloned())
+                .or_else(|| current.then(|| current_title.map(str::to_owned)).flatten())
+                .or_else(|| it["title"].as_str().map(str::to_owned))
+                .filter(|t| !t.is_empty() && !t.starts_with("http"))
+                .unwrap_or_else(|| format!("Canción {}", i + 1));
+            Entry { video_id, title, current }
+        })
+        .collect()
+}
+
+/// Lee la cola del mpv en marcha.
+pub async fn read(mpv: &Mpv, titles: &HashMap<String, String>) -> Result<Vec<Entry>, String> {
+    let playlist = mpv.get("playlist").await?;
+    let ids = mpv.get(IDS_PROP).await.unwrap_or(Value::Null);
+    let title = mpv.get("media-title").await.ok();
+    Ok(build(&playlist, &ids, titles, title.as_ref().and_then(Value::as_str)))
+}
+
+/// ID de video de la canción que suena.
+pub async fn current_video_id(mpv: &Mpv) -> Option<String> {
+    let path = mpv.get("path").await.ok()?;
+    let ids = mpv.get(IDS_PROP).await.unwrap_or(Value::Null);
+    video_id_of(path.as_str()?, &ids)
+}
+
+/// Pide al motor que salte a la entrada `index` (desde 0).
+pub async fn request_jump(mpv: &Mpv, index: usize) -> Result<(), String> {
+    let mark = crate::prefetch::now_ms();
+    mpv.command(json!(["set_property", JUMP_PROP, format!("{index}:{mark}")])).await.map(drop)
+}
+
+/// Lee el índice de una petición de salto (`"<índice>:<marca>"`).
+pub fn parse_jump(value: &Value) -> Option<i64> {
+    value.as_str()?.split(':').next()?.parse().ok()
+}
+
+/// Programa (o quita, con `None`) el temporizador del motor.
+pub async fn set_sleep(mpv: &Mpv, minutes: Option<u64>) -> Result<u64, String> {
+    let at = minutes.map_or(0, |m| crate::prefetch::now() + m * 60);
+    mpv.command(json!(["set_property", SLEEP_PROP, at])).await.map(|_| at)
+}
+
+/// Segundos que faltan para que el temporizador detenga la música.
+pub async fn sleep_remaining(mpv: &Mpv) -> Option<u64> {
+    let at = mpv.get(SLEEP_PROP).await.ok()?.as_u64().filter(|&at| at > 0)?;
+    Some(at.saturating_sub(crate::prefetch::now()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arma_la_cola_con_titulos_e_ids() {
+        let playlist = json!([
+            {"filename": "https://music.youtube.com/watch?v=aaa"},
+            {"filename": "https://rr1.googlevideo.com/videoplayback?x=1", "current": true, "playing": true},
+            {"filename": "https://music.youtube.com/watch?v=ccc"},
+            {"filename": "https://music.youtube.com/watch?v=ddd", "title": "De mpv"},
+        ]);
+        let ids = json!({"https://rr1.googlevideo.com/videoplayback?x=1": "bbb"});
+        let titles =
+            HashMap::from([("aaa".to_owned(), "Primera".to_owned()), ("bbb".to_owned(), "Segunda".to_owned())]);
+        let q = build(&playlist, &ids, &titles, Some("Título de mpv"));
+        assert_eq!(q[0], Entry { video_id: Some("aaa".into()), title: "Primera".into(), current: false });
+        assert_eq!(q[1], Entry { video_id: Some("bbb".into()), title: "Segunda".into(), current: true });
+        assert_eq!(q[2].title, "Canción 3");
+        assert_eq!(q[3].title, "De mpv");
+    }
+
+    #[test]
+    fn titulo_de_mpv_para_la_actual_si_no_esta_guardado() {
+        let playlist = json!([{"filename": "https://music.youtube.com/watch?v=zzz", "current": true}]);
+        let q = build(&playlist, &Value::Null, &HashMap::new(), Some("Suena ahora"));
+        assert_eq!(q[0].title, "Suena ahora");
+        let q = build(&playlist, &Value::Null, &HashMap::new(), Some("https://music.youtube.com/watch?v=zzz"));
+        assert_eq!(q[0].title, "Canción 1");
+    }
+
+    #[test]
+    fn peticion_de_salto() {
+        assert_eq!(parse_jump(&json!("12:1797391305123")), Some(12));
+        assert_eq!(parse_jump(&json!("x")), None);
+        assert_eq!(parse_jump(&Value::Null), None);
+    }
+}

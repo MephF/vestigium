@@ -28,7 +28,7 @@ pub fn now() -> u64 {
     now_ms() / 1000
 }
 
-fn now_ms() -> u64 {
+pub fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
@@ -187,7 +187,15 @@ fn find_entry(playlist: &Value, filename: &str) -> Option<(usize, bool)> {
 }
 
 impl Prefetcher {
-    async fn swap(&self, mpv: &Mpv, iface: &InterfaceRef<Player>, entry: &str, original: &str) -> Result<(), String> {
+    /// Cambia la entrada `entry` de la cola por la URL directa de `original`. Devuelve la URL
+    /// directa si la puso (no toca la que está sonando).
+    async fn swap(
+        &self,
+        mpv: &Mpv,
+        iface: &InterfaceRef<Player>,
+        entry: &str,
+        original: &str,
+    ) -> Result<Option<String>, String> {
         let stream = match resolve(original).await {
             Ok(stream) => stream,
             Err(e) if e.unavailable => {
@@ -208,13 +216,14 @@ impl Prefetcher {
         // La cola pudo cambiar mientras yt-dlp trabajaba (siguiente, aleatorio, otra precarga):
         // se busca dónde está la entrada ahora.
         let Some((index, playing)) = find_entry(&mpv.get("playlist").await?, entry) else {
-            return Ok(());
+            return Ok(None);
         };
         if playing {
-            return Ok(()); // ya está sonando: no se toca
+            return Ok(None); // ya está sonando: no se toca
         }
 
         let options = stream.file_options();
+        let direct = stream.direct_url.clone();
         iface.get_mut().await.state.resolved.insert(stream.direct_url.clone(), stream.info);
         mpv.command(json!(["loadfile", stream.direct_url, "insert-at", index, options])).await?;
         // La entrada original quedó justo debajo.
@@ -224,7 +233,40 @@ impl Prefetcher {
             // crecería un poco en cada vuelta a la lista, sin límite.
             iface.get_mut().await.state.resolved.remove(entry);
         }
-        Ok(())
+        crate::mpris::publish_ids(mpv, iface).await;
+        Ok(Some(direct))
+    }
+
+    /// Salta a la entrada `index` de la cola. Si no está precargada, la resuelve antes (~2 s)
+    /// en vez de dejar que mpv llame a yt-dlp (más lento y con la espera del anuncio).
+    pub async fn jump(&self, mpv: &Mpv, iface: &InterfaceRef<Player>, index: i64) -> Result<(), String> {
+        let count = mpv.get("playlist-count").await?.as_i64().unwrap_or(0);
+        if !(0..count).contains(&index) {
+            return Err(format!("no hay canción {} en la cola ({count})", index + 1));
+        }
+        let entry = mpv.get(&format!("playlist/{index}/filename")).await?.as_str().unwrap_or_default().to_owned();
+        let original = match iface.get().await.state.resolved.get(&entry) {
+            Some(r) if r.expires > now() + MIN_VALIDITY_SECS => None,
+            Some(r) => Some(r.original.clone()),
+            None if is_youtube(&entry) => Some(entry.clone()),
+            None => None,
+        };
+        let mut target = entry.clone();
+        // Si ya se está precargando (p. ej. es la siguiente), mpv la abre por su cuenta.
+        if let Some(original) = original
+            && self.in_flight.lock().unwrap().insert(original.clone())
+        {
+            let swapped = self.swap(mpv, iface, &entry, &original).await;
+            self.in_flight.lock().unwrap().remove(&original);
+            match swapped {
+                Ok(Some(direct)) => target = direct,
+                Ok(None) => {}
+                Err(e) => crate::log::error(&format!("saltar a la canción {}: {e}", index + 1)),
+            }
+        }
+        // La cola pudo moverse mientras se resolvía: se busca la entrada otra vez.
+        let index = find_entry(&mpv.get("playlist").await?, &target).map_or(index, |(i, _)| i as i64);
+        mpv.command(json!(["playlist-play-index", index])).await.map(drop)
     }
 
     /// Ajusta la cola en vivo a la lista actual de YouTube: quita las canciones que ya no están
@@ -282,6 +324,9 @@ impl Prefetcher {
             mpv.command(json!(["loadfile", crate::store::watch_url(id), "insert-at", index])).await?;
             added += 1;
         }
+        if removed > 0 {
+            crate::mpris::publish_ids(mpv, iface).await;
+        }
         Ok((added, removed))
     }
 
@@ -337,7 +382,7 @@ impl Prefetcher {
         }
         let result = self.swap(mpv, iface, &entry, &original).await;
         self.in_flight.lock().unwrap().remove(&original);
-        result
+        result.map(drop)
     }
 }
 
