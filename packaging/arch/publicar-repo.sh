@@ -44,7 +44,8 @@ fi
 # Primero el paquete y luego la base: así la base nunca apunta a un paquete que aún no está.
 gh release upload "$RELEASE" --clobber "$name" "$name.sig" vestigium.asc
 gh release upload "$RELEASE" --clobber "$REPO".{db,files}{,.tar.gz}{,.sig}
+# Los paquetes anteriores sobran (si no hay ninguno, grep no encuentra nada: no es un error).
 gh release view "$RELEASE" --json assets --jq '.assets[].name' |
-  grep -E '\.pkg\.tar\.zst(\.sig)?$' | grep -vxF -e "$name" -e "$name.sig" |
+  { grep -E '\.pkg\.tar\.zst(\.sig)?$' | grep -vxF -e "$name" -e "$name.sig" || true; } |
   while read -r old; do gh release delete-asset "$RELEASE" "$old" --yes; done
 echo "Publicado en [$REPO]: $name"
