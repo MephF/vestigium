@@ -1,6 +1,6 @@
 //! *Medicus*: el médico. Diagnostica qué falla.
 //!
-//! `ytm-lite doctor`: comprueba que todo lo que necesita ytm-lite está instalado y funciona.
+//! `vestigium doctor`: comprueba que todo lo que necesita vestigium está instalado y funciona.
 //!
 //! La ventana usa [`ytdlp_warning`] para avisar cuando yt-dlp lleva mucho sin actualizarse:
 //! YouTube cambia a menudo y un yt-dlp viejo es la causa más común de que nada suene.
@@ -142,7 +142,7 @@ async fn check_client(r: &mut Report, client: Option<&str>, video: &str, missing
             // A veces YouTube da una URL que solo sirve el primer ~1 MB (ver praecursor::serves_whole).
             let partial = praecursor::serves_whole(&stream).await == Some(false);
             let whole = if partial {
-                "pero solo el principio de esta URL (pasa a veces; ytm-lite pide otra)"
+                "pero solo el principio de esta URL (pasa a veces; vestigium pide otra)"
             } else {
                 "entera"
             };
@@ -226,7 +226,7 @@ pub async fn run() -> bool {
     let today = &annales::timestamp()[..10];
     let recent = errors.iter().filter(|l| l.starts_with(today)).count();
     match errors.last() {
-        Some(last) => println!("  {recent} errores hoy. Último:\n  {last}\n  (ytm-lite log para ver más)"),
+        Some(last) => println!("  {recent} errores hoy. Último:\n  {last}\n  (vestigium log para ver más)"),
         None => println!("  sin errores"),
     }
 

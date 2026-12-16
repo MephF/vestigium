@@ -117,7 +117,7 @@ pub struct State {
 
 impl State {
     fn track_id(&self) -> String {
-        format!("/org/ytm_lite/track/{}", self.playlist_pos.max(0))
+        format!("/org/vestigium/track/{}", self.playlist_pos.max(0))
     }
 
     /// ID del video de YouTube a partir de `...watch?v=ID` o `youtu.be/ID`.

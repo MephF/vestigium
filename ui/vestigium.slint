@@ -520,8 +520,8 @@ component CommandBox inherits VerticalLayout {
     }
 }
 
-export component AppWindow inherits Window {
-    title: "YT Music Lite";
+export component Vestigium inherits Window {
+    title: "Vestigium";
     preferred-width: 520px;
     preferred-height: 600px;
     min-width: 380px;
@@ -601,13 +601,21 @@ export component AppWindow inherits Window {
                         fill: white;
                     }
                 }
-                Text {
-                    text: "YT Music Lite";
-                    font-size: 20px;
-                    font-weight: 700;
-                    color: Palette.text;
-                    vertical-alignment: center;
+                VerticalLayout {
+                    alignment: center;
                     horizontal-stretch: 1;
+                    Text {
+                        text: "Vestigium";
+                        font-size: 20px;
+                        font-weight: 700;
+                        color: Palette.text;
+                    }
+                    Text {
+                        text: "Vestigia manent";
+                        font-size: 12px;
+                        font-italic: true;
+                        color: Palette.muted;
+                    }
                 }
                 IconButton {
                     icon: Icons.more;
@@ -1038,7 +1046,7 @@ export component AppWindow inherits Window {
                 spacing: 14px;
 
                 Text {
-                    text: "Desinstalar YT Music Lite";
+                    text: "Desinstalar Vestigium";
                     font-size: 17px;
                     font-weight: 700;
                     color: Palette.text;

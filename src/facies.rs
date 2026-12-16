@@ -1,8 +1,8 @@
 //! *Facies*: el rostro. La ventana, lo que ves de Vestigium.
 //!
-//! ytm-lite-gui: ventana para guardar listas (pegando el enlace) y reproducirlas.
+//! vestigium-gui: ventana para guardar listas (pegando el enlace) y reproducirlas.
 //!
-//! La reproducción la hace el motor `ytm-lite` en un proceso aparte, así que la música
+//! La reproducción la hace el motor `vestigium` en un proceso aparte, así que la música
 //! sigue al cerrar la ventana y la ventana no gasta nada mientras está cerrada.
 
 slint::include_modules!();
@@ -17,18 +17,18 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use ytm_lite::tabularium::{self, Playlist};
-use ytm_lite::{annales, arbitrium, custos, lustratio, medicus, ordo};
+use vestigium::tabularium::{self, Playlist};
+use vestigium::{annales, arbitrium, custos, lustratio, medicus, ordo};
 
 /// Nombre del .desktop de la ventana: KDE lo usa como icono del reproductor en el widget.
-const DESKTOP_ID: &str = "ytm-lite-gui";
+const DESKTOP_ID: &str = "vestigium";
 
 fn engine_path() -> PathBuf {
     std::env::current_exe()
         .ok()
-        .and_then(|exe| Some(exe.parent()?.join("ytm-lite")))
+        .and_then(|exe| Some(exe.parent()?.join("vestigium")))
         .filter(|p| p.exists())
-        .unwrap_or_else(|| "ytm-lite".into())
+        .unwrap_or_else(|| "vestigium".into())
 }
 
 /// Ejecuta el motor en su propia sesión: sobrevive al cierre de la ventana.
@@ -44,7 +44,7 @@ fn run_engine<S: AsRef<OsStr>>(args: impl IntoIterator<Item = S>) {
     match cmd.spawn() {
         // Se recoge en un hilo para no dejar procesos zombi mientras la ventana sigue abierta.
         Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
-        Err(e) => annales::error(&format!("no se pudo lanzar ytm-lite: {e}")),
+        Err(e) => annales::error(&format!("no se pudo lanzar vestigium: {e}")),
     }
 }
 
@@ -54,12 +54,12 @@ fn engine_output(args: &[&str]) -> Result<(), String> {
         .args(args)
         .stdin(Stdio::null())
         .output()
-        .map_err(|e| format!("No se pudo ejecutar ytm-lite: {e}"))?;
+        .map_err(|e| format!("No se pudo ejecutar vestigium: {e}"))?;
     if out.status.success() {
         return Ok(());
     }
     let stderr = String::from_utf8_lossy(&out.stderr);
-    Err(stderr.lines().rfind(|l| !l.trim().is_empty()).unwrap_or("ytm-lite falló").trim().to_owned())
+    Err(stderr.lines().rfind(|l| !l.trim().is_empty()).unwrap_or("vestigium falló").trim().to_owned())
 }
 
 /// Copia texto al portapapeles: Klipper (KDE), wl-copy (Wayland) o xclip (X11).
@@ -99,9 +99,9 @@ fn kdialog(args: &[&str]) -> Option<String> {
 
 /// Hace `work` en un hilo (sin congelar la ventana) y luego `done` en el hilo de la interfaz.
 fn background<T: Send + 'static>(
-    ui: &AppWindow,
+    ui: &Vestigium,
     work: impl FnOnce() -> T + Send + 'static,
-    done: impl FnOnce(&AppWindow, T) + Send + 'static,
+    done: impl FnOnce(&Vestigium, T) + Send + 'static,
 ) {
     let weak = ui.as_weak();
     std::thread::spawn(move || {
@@ -114,7 +114,7 @@ fn background<T: Send + 'static>(
     });
 }
 
-fn show(ui: &AppWindow, message: &str, is_error: bool) {
+fn show(ui: &Vestigium, message: &str, is_error: bool) {
     ui.set_message(message.into());
     ui.set_message_is_error(is_error);
 }
@@ -132,7 +132,7 @@ fn to_item(p: &Playlist, playing_id: &str) -> PlaylistItem {
     }
 }
 
-fn refresh(ui: &AppWindow) {
+fn refresh(ui: &Vestigium) {
     let playing = ui.get_now_id();
     let items: Vec<PlaylistItem> = tabularium::load().iter().map(|p| to_item(p, &playing)).collect();
     ui.set_playlists(ModelRc::new(VecModel::from(items)));
@@ -177,7 +177,7 @@ struct NowPlaying {
     queue: Option<Vec<ordo::Entry>>,
 }
 
-/// Portadas de las canciones: `~/.cache/ytm-lite/thumbs/<id>.jpg`, como mucho [`MAX_THUMBS`].
+/// Portadas de las canciones: `~/.cache/vestigium/thumbs/<id>.jpg`, como mucho [`MAX_THUMBS`].
 const MAX_THUMBS: usize = 30;
 
 /// Descarga (si hace falta) la miniatura del video. `failed` evita reintentar cada segundo.
@@ -273,7 +273,7 @@ fn store_changed() -> bool {
 /// Altura de una fila de la cola (`QueueRow` en app.slint).
 const QUEUE_ROW: f32 = 40.0;
 
-fn apply(ui: &AppWindow, now: Option<NowPlaying>) {
+fn apply(ui: &Vestigium, now: Option<NowPlaying>) {
     ui.set_now_active(now.is_some());
     let id = now.as_ref().map(|n| n.list_id.clone()).unwrap_or_default();
     match now {
@@ -325,14 +325,14 @@ fn apply(ui: &AppWindow, now: Option<NowPlaying>) {
     }
 }
 
-fn open_queue(ui: &AppWindow) {
+fn open_queue(ui: &Vestigium) {
     SHOWN.with_borrow_mut(|shown| shown.queue = None);
     ui.set_queue(ModelRc::default());
     ui.set_queue_open(true);
     QUEUE_OPEN.store(true, Ordering::Relaxed);
 }
 
-fn close_queue(ui: &AppWindow) {
+fn close_queue(ui: &Vestigium) {
     QUEUE_OPEN.store(false, Ordering::Relaxed);
     ui.set_queue_open(false);
     ui.set_queue(ModelRc::default());
@@ -340,7 +340,7 @@ fn close_queue(ui: &AppWindow) {
     *TITLES.lock().unwrap() = None;
 }
 
-fn watch_engine(ui: &AppWindow) {
+fn watch_engine(ui: &Vestigium) {
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
@@ -367,7 +367,8 @@ fn watch_engine(ui: &AppWindow) {
 
 fn main() -> Result<(), slint::PlatformError> {
     annales::install_panic_hook();
-    let ui = AppWindow::new()?;
+    tabularium::migrate_legacy();
+    let ui = Vestigium::new()?;
     // Igual que el nombre del .desktop: así KDE muestra el icono de la app en la ventana y la barra.
     slint::set_xdg_app_id(DESKTOP_ID)?;
     refresh(&ui);
@@ -635,8 +636,8 @@ mod tests {
 
     /// Ventana con dos listas y la barra de reproducción, sin motor detrás: cada acción
     /// solo se anota en `calls`.
-    fn window(calls: &Calls) -> AppWindow {
-        let ui = AppWindow::new().unwrap();
+    fn window(calls: &Calls) -> Vestigium {
+        let ui = Vestigium::new().unwrap();
         ui.window().set_size(slint::LogicalSize::new(520.0, 600.0));
         ui.set_playlists(ModelRc::new(VecModel::from(vec![
             playlist("PL1", "Tiny Desk", false),
@@ -697,8 +698,8 @@ mod tests {
             ui.on_show_uninstall(move || {
                 calls.borrow_mut().push("show-uninstall".into());
                 let ui = weak.unwrap();
-                ui.set_uninstall_command("ytm-lite purge --yes && sudo pacman -R ytm-lite".into());
-                ui.set_uninstall_keep_command("sudo pacman -R ytm-lite".into());
+                ui.set_uninstall_command("vestigium purge --yes && sudo pacman -R vestigium".into());
+                ui.set_uninstall_keep_command("sudo pacman -R vestigium".into());
                 ui.set_uninstall_open(true);
             });
         }
@@ -713,15 +714,15 @@ mod tests {
         ui
     }
 
-    fn find(ui: &AppWindow, label: &str) -> ElementHandle {
+    fn find(ui: &Vestigium, label: &str) -> ElementHandle {
         ElementHandle::find_by_accessible_label(ui, label).next().unwrap_or_else(|| panic!("no se ve «{label}»"))
     }
 
-    fn visible(ui: &AppWindow, label: &str) -> bool {
+    fn visible(ui: &Vestigium, label: &str) -> bool {
         ElementHandle::find_by_accessible_label(ui, label).any(|e| e.size().height > 0.0)
     }
 
-    async fn click(ui: &AppWindow, label: &str) {
+    async fn click(ui: &Vestigium, label: &str) {
         find(ui, label).single_click(PointerEventButton::Left).await;
     }
 
@@ -813,7 +814,7 @@ mod tests {
         click(&ui, "Desinstalar…").await;
         expect(&calls, "Desinstalar…", &["show-uninstall"]);
         click(&ui, "Copiar").await;
-        expect(&calls, "Copiar", &["copy ytm-lite purge --yes && sudo pacman -R ytm-lite"]);
+        expect(&calls, "Copiar", &["copy vestigium purge --yes && sudo pacman -R vestigium"]);
         assert!(visible(&ui, "¡Copiado!"), "el botón no confirma que copió");
         click(&ui, "Cerrar").await;
         assert!(!ui.get_uninstall_open(), "Cerrar no cerró el panel");

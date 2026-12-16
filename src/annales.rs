@@ -1,10 +1,10 @@
 //! *Annales*: la crónica de lo que pasó cada año. Aquí, el registro de errores.
 //!
-//! Registro de errores: `~/.local/state/ytm-lite/ytm-lite.log`.
+//! Registro de errores: `~/.local/state/vestigium/vestigium.log`.
 //!
 //! Cuando la ventana lanza el motor, su stderr va a /dev/null; sin este archivo un fallo no
 //! dejaría rastro. Cada línea lleva fecha, programa y PID. Al pasar de [`MAX_BYTES`] el archivo
-//! se renombra a `ytm-lite.log.1` (se pisa el anterior): como mucho ocupa el doble.
+//! se renombra a `vestigium.log.1` (se pisa el anterior): como mucho ocupa el doble.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -12,7 +12,7 @@ use std::path::PathBuf;
 const MAX_BYTES: u64 = 256 * 1024;
 
 pub fn path() -> PathBuf {
-    crate::tabularium::xdg_dir("XDG_STATE_HOME", ".local/state").join("ytm-lite.log")
+    crate::tabularium::xdg_dir("XDG_STATE_HOME", ".local/state").join("vestigium.log")
 }
 
 fn program() -> String {
@@ -20,7 +20,7 @@ fn program() -> String {
         .next()
         .map(PathBuf::from)
         .and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned()))
-        .unwrap_or_else(|| "ytm-lite".into())
+        .unwrap_or_else(|| "vestigium".into())
 }
 
 /// Fecha y hora local, `AAAA-MM-DD HH:MM:SS`.

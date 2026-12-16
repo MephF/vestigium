@@ -1,0 +1,12 @@
+post_install() {
+  echo "==> Abre «Vestigium» desde el menú. Para desinstalarlo más adelante: vestigium uninstall"
+}
+
+post_remove() {
+  # pacman no puede borrar las carpetas personales de cada usuario: se avisa de cuáles quedan.
+  cat <<'MSG'
+==> vestigium se desinstaló, pero tus listas y datos siguen en tu carpeta personal.
+    Para borrarlos también:
+      rm -rf ~/.config/vestigium ~/.cache/vestigium ~/.local/state/vestigium ~/.local/share/vestigium
+MSG
+}

@@ -1,20 +1,20 @@
 [package]
-name = "ytm-lite"
+name = "vestigium"
 version = "0.1.0-alpha.6"
 edition = "2024"
 license = "GPL-3.0-or-later"
-description = "Reproductor ultraligero de listas de YouTube Music: mpv + puente MPRIS para KDE/GNOME"
+description = "Vestigia manent: tus listas de YouTube Music como una colección de vinilos. Reproductor ultraligero con mpv y MPRIS para KDE/GNOME"
 
 [lib]
-name = "ytm_lite"
+name = "vestigium"
 path = "src/lib.rs"
 
 [[bin]]
-name = "ytm-lite"
+name = "vestigium"
 path = "src/cor.rs"
 
 [[bin]]
-name = "ytm-lite-gui"
+name = "vestigium-gui"
 path = "src/facies.rs"
 
 [dependencies]

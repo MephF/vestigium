@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Vestigium
+GenericName=Reproductor de música
+Comment=Vestigia manent: tus listas de YouTube Music como una colección de vinilos
+Exec=vestigium-gui
+Icon=vestigium
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=youtube;music;playlist;mpv;vinilo;vinyl;ytm-lite;
+StartupWMClass=vestigium

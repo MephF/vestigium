@@ -40,25 +40,28 @@ Ideas para llevarlo a la interfaz:
 - **Cada paso deja pruebas.**
   - Capturas antes y después.
   - Tests de clics actualizados.
-  - Si toca el motor, una prueba en terminal (`ytm-lite …`).
+  - Si toca el motor, una prueba en terminal (`vestigium …`).
 
 ## Fase 0 — Publicar en AUR (antes del rediseño)
 
 | Paso | Qué | Cómo se verifica |
 |---|---|---|
-| 0.1 | Decidir licencia, nombre visible y el correo de los commits | — |
+| 0.1 | ~~Decidir licencia, nombre visible y el correo de los commits~~: GPL-3.0 o posterior, **Vestigium** · *Vestigia manent*, y el correo anónimo de GitHub | hecho |
 | 0.2 | `LICENSE`, aviso «no afiliado a Google/YouTube», `CONTRIBUTING.md`, plantilla de PR y `CODEOWNERS` | revisión de los archivos |
 | 0.3 | Ramas: `main` (estable, la del AUR) y `dev` (experimental, por defecto para PR). Reglas: PR obligatorio, CI en verde, revisión del dueño y sin `force-push`. Las Actions de forks necesitan aprobación | abrir un PR de prueba desde un fork: no se puede fusionar sin revisión |
 | 0.4 | Primera versión estable `0.1.0` desde `main` | release en GitHub con paquete y `SHA256SUMS` |
-| 0.5 | PKGBUILD de AUR: `ytm-lite-bin` (usa el binario de la release, se instala en segundos) y, si se quiere, `ytm-lite` (compila el código) | `makepkg` y `namcap` en un contenedor Arch limpio |
-| 0.6 | Cuenta de AUR con clave SSH (la crea el dueño) y primer `git push` al AUR | `yay -S ytm-lite-bin` en un sistema limpio: instala, abre y suena |
+| 0.4b | **Repositorio propio de pacman** en las releases de GitHub, con los paquetes firmados. Mientras AUR no admita cuentas nuevas, es la vía principal; luego queda como alternativa | un sistema limpio añade el repositorio a `pacman.conf` y `pacman -S vestigium` instala; al publicar otra versión, `pacman -Syu` la ofrece |
+| 0.5 | PKGBUILD de AUR (cuando reabra el registro de cuentas): `vestigium-bin` (usa el binario de la release, se instala en segundos) y, si se quiere, `vestigium` (compila el código) | `makepkg` y `namcap` en un contenedor Arch limpio |
+| 0.6 | Cuenta de AUR con clave SSH (la crea el dueño) y primer `git push` al AUR | `yay -S vestigium-bin` en un sistema limpio: instala, abre y suena |
 | 0.7 | La CI actualiza el AUR al publicar una versión estable | publicar `0.1.1`: `yay -Syu` la ofrece sola |
 
 ## Fase 1 — Identidad y sistema de diseño
 
 | Paso | Qué | Cómo se verifica |
 |---|---|---|
-| 1.1 | Nombre e icono nuevos (propios, sin parecerse al logo de YouTube) | icono en el menú de KDE, la bandeja y el widget multimedia |
+| 1.1 | Icono nuevo: un vinilo visto desde arriba cuyos surcos forman una **huella dactilar**, con la etiqueta central roja. Juega con el doble sentido de «huella»: vinilo y algo personal | icono en el menú de KDE, la bandeja y el widget multimedia, a 16, 32 y 256 px |
+| 1.1b | Tipografía: serif clásica, con aire de inscripción romana, solo para el logo y los títulos; el resto de la interfaz, moderna y limpia | capturas |
+| 1.1c | Cada sección lleva un título en latín con su nombre en español debajo: **Tabularium** (colección), **Spira** (ahora suena), **Carmina** (letra), **Interpres** (traducción), **Investigatio** (significado y datos curiosos), **Fortuna** (aleatorio) y **Somnus** (temporizador). En «Acerca de», la cita de la *Eneida*: *«Agnosco veteris vestigia flammae»* | capturas; nadie se pierde sin saber latín |
 | 1.2 | Valores de diseño en un solo sitio: colores, tipografía, espaciados, radios y sombras | captura: la ventana actual con los colores nuevos |
 | 1.3 | Escala grande: letra base de 15–16 px, controles de 40–48 px, ventana mínima de 960×600 y pantalla completa con F11 | capturas a 1080p y 1440p |
 | 1.4 | Un solo juego de iconos con licencia libre (p. ej. Material Symbols, Apache 2.0) | capturas; tests de clics |
@@ -67,8 +70,8 @@ Ideas para llevarlo a la interfaz:
 
 | Paso | Qué | Cómo se verifica |
 |---|---|---|
-| 2.1 | Guardar artista y duración de cada canción (yt-dlp ya los da) | `ytm-lite queue` los muestra |
-| 2.2 | Posición y avance en el motor (`ytm-lite seek`) | `ytm-lite seek 1:30` salta a 1:30 |
+| 2.1 | Guardar artista y duración de cada canción (yt-dlp ya los da) | `vestigium queue` los muestra |
+| 2.2 | Posición y avance en el motor (`vestigium seek`) | `vestigium seek 1:30` salta a 1:30 |
 | 2.3 | **Barra inferior a todo el ancho.**<br>- Izquierda: portada, título y artista.<br>- Centro: controles y barra de progreso con tiempos; un clic avanza.<br>- Derecha: volumen, cola, letra y pantalla completa. | captura; tests de clics; CPU en reposo ~0 |
 | 2.4 | Barra lateral con tus listas y el botón para añadir | captura |
 | 2.5 | **Vista de lista.**<br>- Cabecera grande: portada de la lista, nombre, número de canciones, duración total y un ▶ grande.<br>- Tabla **sin carátulas** (#, título, artista y duración); la que suena va en rojo.<br>- Doble clic reproduce desde esa canción. | scroll fluido con las 3301 canciones de «Little Piece Of Me» |
@@ -98,7 +101,7 @@ portada nítida, artista y progreso.
 
 | Paso | Qué | Cómo se verifica |
 |---|---|---|
-| 4.1 | Letras de [LRCLIB](https://lrclib.net) (gratis, sin clave y con tiempos), buscadas por título, artista y duración. Caché en disco | `ytm-lite lyrics` muestra la de la canción que suena |
+| 4.1 | Letras de [LRCLIB](https://lrclib.net) (gratis, sin clave y con tiempos), buscadas por título, artista y duración. Caché en disco | `vestigium lyrics` muestra la de la canción que suena |
 | 4.2 | Letra estática en «Ahora suena» | captura |
 | 4.3 | Sincronizada: la posición de mpv se lee ~10 veces por segundo, solo con la letra abierta. La línea actual se resalta, las anteriores se atenúan y el texto se desplaza suave | desfase medido en 10 canciones; CPU con la letra abierta |
 | 4.4 | Un clic en una línea salta a ese momento | tests de clics |

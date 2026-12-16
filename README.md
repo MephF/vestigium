@@ -1,25 +1,37 @@
-# ytm-lite
+# Vestigium
 
-Reproductor ultraligero de listas de YouTube Music para Linux.
+*Vestigia manent*: las huellas permanecen.
+
+Tus listas de YouTube Music como una colección de vinilos: un reproductor ultraligero para Linux.
+
+**Por qué se llama así.** *Vestigium* es «huella» en latín: lo que una canción deja en ti cuando
+termina. Y eso es, literalmente, un vinilo: el surco es la huella que el sonido talló en el
+disco. Cada lista es un disco de tu colección, y cada disco guarda la huella de algo que viviste.
+
+> *Agnosco veteris vestigia flammae*: «reconozco las huellas de la antigua llama».
+> Virgilio, *Eneida* IV, 23.
+
+Antes se llamaba ytm-lite: al instalar Vestigium, tus listas y preferencias pasan solas a las
+carpetas nuevas.
 
 - **mpv + yt-dlp** reproducen solo el audio, con una caché limitada a 4 MiB (~60 MB de RAM
   estables, ver «Uso continuo»).
-- **ytm-lite** (Rust, ~5–7 MB de RAM) controla mpv por IPC y lo publica en D-Bus como
+- **vestigium** (Rust, ~5–7 MB de RAM) controla mpv por IPC y lo publica en D-Bus como
   reproductor **MPRIS**. Así KDE Plasma o GNOME muestran título, artista, portada y controles,
   y funcionan las teclas multimedia.
-- **ytm-lite-gui** (Rust + Slint, ~21 MB solo mientras está abierta) guarda tus listas: pegas
+- **vestigium-gui** (Rust + Slint, ~21 MB solo mientras está abierta) guarda tus listas: pegas
   el enlace y toma el nombre, el número de canciones y la portada de YouTube. Al cerrarla, la
   música sigue sonando.
 
 ```
-ytm-lite-gui ──lanza──► ytm-lite ──IPC JSON──► mpv ──► yt-dlp ──► YouTube
+vestigium-gui ──lanza──► vestigium ──IPC JSON──► mpv ──► yt-dlp ──► YouTube
      ▲                     │
      └──estado (1 s)───────┤
                            └──D-Bus (MPRIS)──► widget de KDE / teclas multimedia
 ```
 
-Las listas se guardan en `~/.config/ytm-lite/playlists.json`; las portadas en
-`~/.cache/ytm-lite/covers/` y las imágenes personalizadas en `~/.local/share/ytm-lite/icons/`.
+Las listas se guardan en `~/.config/vestigium/playlists.json`; las portadas en
+`~/.cache/vestigium/covers/` y las imágenes personalizadas en `~/.local/share/vestigium/icons/`.
 
 ## Requisitos
 
@@ -38,29 +50,29 @@ makepkg -si
 ```
 
 Compila lo que tenga commit en el repositorio (no los cambios sin guardar), pasa los tests y
-lo instala como paquete `ytm-lite`: binarios en `/usr/bin`, lanzador e icono del sistema.
-Para actualizar, `git pull` y otra vez `makepkg -si`; para quitarlo, `sudo pacman -R ytm-lite`.
-Cada release trae también el paquete ya compilado (`sudo pacman -U ytm-lite-*.pkg.tar.zst`).
+lo instala como paquete `vestigium`: binarios en `/usr/bin`, lanzador e icono del sistema.
+Para actualizar, `git pull` y otra vez `makepkg -si`; para quitarlo, `sudo pacman -R vestigium`.
+Cada release trae también el paquete ya compilado (`sudo pacman -U vestigium-*.pkg.tar.zst`).
 
 ### Desinstalar
 
 En la ventana, menú ⋮ → «Desinstalar…» muestra el comando con un botón para copiarlo (o
-`ytm-lite uninstall` en la terminal). Con el paquete de pacman es:
+`vestigium uninstall` en la terminal). Con el paquete de pacman es:
 
 ```sh
-ytm-lite purge --yes && sudo pacman -R ytm-lite   # borra tus listas y datos, y quita el programa
-sudo pacman -R ytm-lite                           # quita el programa y conserva tus listas
+vestigium purge --yes && sudo pacman -R vestigium   # borra tus listas y datos, y quita el programa
+sudo pacman -R vestigium                           # quita el programa y conserva tus listas
 ```
 
 pacman no toca las carpetas personales (así lo piden las normas de Arch), por eso el borrado
-de datos lo hace `ytm-lite purge`. Si ya quitaste el paquete, al desinstalar avisa de qué
+de datos lo hace `vestigium purge`. Si ya quitaste el paquete, al desinstalar avisa de qué
 carpetas quedan.
 
 Si antes lo instalaste a mano, borra esa copia: `~/.local/bin` va antes que `/usr/bin` en el
 `PATH` y el lanzador de `~/.local/share/applications` tapa al del paquete.
 
 ```sh
-rm ~/.local/bin/ytm-lite ~/.local/bin/ytm-lite-gui ~/.local/share/applications/ytm-lite-gui.desktop
+rm ~/.local/bin/vestigium ~/.local/bin/vestigium-gui ~/.local/share/applications/vestigium.desktop
 ```
 
 ## Compilar e instalar a mano
@@ -68,10 +80,10 @@ rm ~/.local/bin/ytm-lite ~/.local/bin/ytm-lite-gui ~/.local/share/applications/y
 
 ```sh
 cargo build --release
-install -m755 target/release/ytm-lite target/release/ytm-lite-gui ~/.local/bin/
-install -Dm644 assets/ytm-lite.svg ~/.local/share/icons/hicolor/scalable/apps/ytm-lite.svg
-sed "s|^Exec=ytm-lite-gui|Exec=$HOME/.local/bin/ytm-lite-gui|" assets/ytm-lite-gui.desktop \
-  > ~/.local/share/applications/ytm-lite-gui.desktop
+install -m755 target/release/vestigium target/release/vestigium-gui ~/.local/bin/
+install -Dm644 assets/vestigium.svg ~/.local/share/icons/hicolor/scalable/apps/vestigium.svg
+sed "s|^Exec=vestigium-gui|Exec=$HOME/.local/bin/vestigium-gui|" assets/vestigium.desktop \
+  > ~/.local/share/applications/vestigium.desktop
 ```
 
 La ventana usa el renderizador por software de Slint (sin OpenGL): no carga el driver de la
@@ -80,19 +92,19 @@ GPU, lo que ahorra decenas de MB.
 ## Uso
 
 ```sh
-ytm-lite toggle <url> [--name <texto>] [--icon <ruta>] [--desktop <id>] [--no-shuffle] [-- <args de mpv>]
-ytm-lite play <url> ...   # reproduce, reemplazando lo que suene
-ytm-lite stop | pause | next | prev | status
-ytm-lite queue | jump <n>  # muestra la cola / salta a la canción n
-ytm-lite volume [<0-100>]  # muestra o cambia el volumen (se recuerda entre sesiones)
-ytm-lite normalize [on|off]  # igualar el volumen entre canciones (activado por defecto)
-ytm-lite sleep [<minutos>|off]  # detiene la música dentro de unos minutos
-ytm-lite log [<n>]         # últimos errores registrados
-ytm-lite doctor            # comprueba programas, versión de yt-dlp y que YouTube sirva el audio
-ytm-lite clear-cache       # borra portadas y canciones de arranque y las prepara de nuevo
-ytm-lite purge [--yes]     # detiene la música y borra todas tus listas y datos
-ytm-lite uninstall         # muestra el comando para desinstalar (copiar y pegar)
-ytm-lite add <url> [--name <texto>] | list | remove <id>
+vestigium toggle <url> [--name <texto>] [--icon <ruta>] [--desktop <id>] [--no-shuffle] [-- <args de mpv>]
+vestigium play <url> ...   # reproduce, reemplazando lo que suene
+vestigium stop | pause | next | prev | status
+vestigium queue | jump <n>  # muestra la cola / salta a la canción n
+vestigium volume [<0-100>]  # muestra o cambia el volumen (se recuerda entre sesiones)
+vestigium normalize [on|off]  # igualar el volumen entre canciones (activado por defecto)
+vestigium sleep [<minutos>|off]  # detiene la música dentro de unos minutos
+vestigium log [<n>]         # últimos errores registrados
+vestigium doctor            # comprueba programas, versión de yt-dlp y que YouTube sirva el audio
+vestigium clear-cache       # borra portadas y canciones de arranque y las prepara de nuevo
+vestigium purge [--yes]     # detiene la música y borra todas tus listas y datos
+vestigium uninstall         # muestra el comando para desinstalar (copiar y pegar)
+vestigium add <url> [--name <texto>] | list | remove <id>
 ```
 
 `toggle` funciona como interruptor: si ya suena esa lista, la detiene; si suena otra, cambia.
@@ -120,8 +132,8 @@ de cada canción. Medido con seis conciertos de la lista:
 | `dynaudnorm` (el elegido) | 1,5 dB | 0,1 % de un núcleo |
 | `loudnorm` (EBU R128) | 2,6 dB | 4,1 % de un núcleo |
 
-Se desactiva con `ytm-lite normalize off` o desde la ventana; las preferencias se guardan en
-`~/.config/ytm-lite/settings.json`.
+Se desactiva con `vestigium normalize off` o desde la ventana; las preferencias se guardan en
+`~/.config/vestigium/settings.json`.
 
 ### Lanzador de ejemplo (`~/.local/share/applications/mi-lista.desktop`)
 
@@ -129,7 +141,7 @@ Se desactiva con `ytm-lite normalize off` o desde la ventana; las preferencias s
 [Desktop Entry]
 Type=Application
 Name=Mi lista
-Exec=/home/USUARIO/.local/bin/ytm-lite toggle "https://music.youtube.com/playlist?list=..." --name "Mi lista" --icon /ruta/icono.png --desktop mi-lista
+Exec=/home/USUARIO/.local/bin/vestigium toggle "https://music.youtube.com/playlist?list=..." --name "Mi lista" --icon /ruta/icono.png --desktop mi-lista
 Icon=/ruta/icono.png
 Terminal=false
 Categories=AudioVideo;Audio;
@@ -140,12 +152,12 @@ para mostrar el icono del reproductor.
 
 ### Si algo no suena
 
-`ytm-lite doctor` revisa que estén mpv, yt-dlp, deno, curl, ffmpeg, notify-send y kdialog;
+`vestigium doctor` revisa que estén mpv, yt-dlp, deno, curl, ffmpeg, notify-send y kdialog;
 que yt-dlp tenga menos de 30 días (YouTube cambia a menudo y un yt-dlp viejo es la causa más
 común de fallos); que mpv acepte las opciones de ahorro de memoria; que haya D-Bus; y, con una
 canción de tus listas, que YouTube entregue de verdad el audio con el cliente `visionos` (o con
 el de por defecto si ese falla). Termina con error si algo impide reproducir. Los errores de
-cada sesión quedan en el registro (`ytm-lite log`).
+cada sesión quedan en el registro (`vestigium log`).
 
 La ventana también avisa al abrirse si yt-dlp tiene más de 30 días o no está instalado.
 
@@ -153,36 +165,36 @@ La ventana también avisa al abrirse si yt-dlp tiene más de 30 días o no está
 
 | Carpeta | Qué guarda |
 |---|---|
-| `~/.config/ytm-lite/` | tus listas guardadas y preferencias (volumen, igualar volumen) |
-| `~/.cache/ytm-lite/` | portadas, miniaturas de canciones (como mucho 30) y canciones de arranque |
-| `~/.local/share/ytm-lite/` | imágenes personalizadas de las listas |
-| `~/.local/state/ytm-lite/` | registro de errores |
+| `~/.config/vestigium/` | tus listas guardadas y preferencias (volumen, igualar volumen) |
+| `~/.cache/vestigium/` | portadas, miniaturas de canciones (como mucho 30) y canciones de arranque |
+| `~/.local/share/vestigium/` | imágenes personalizadas de las listas |
+| `~/.local/state/vestigium/` | registro de errores |
 
-Menú ⋮ de la ventana → «Borrar caché» (`ytm-lite clear-cache`) vacía la caché y la vuelve a
+Menú ⋮ de la ventana → «Borrar caché» (`vestigium clear-cache`) vacía la caché y la vuelve a
 preparar: sirve si una portada no se actualiza o la primera canción no suena. «Borrar todos mis
-datos…» (`ytm-lite purge`) detiene la música y borra las cuatro carpetas; pide confirmación.
+datos…» (`vestigium purge`) detiene la música y borra las cuatro carpetas; pide confirmación.
 
 ## Detalles
 
-- Una sola instancia a la vez; el estado vive en `$XDG_RUNTIME_DIR/ytm-lite/`.
-- Los errores del motor, de mpv y de yt-dlp se guardan en `~/.local/state/ytm-lite/ytm-lite.log`
-  (con fecha; al pasar de 256 KiB se renombra a `ytm-lite.log.1`). Cuando la ventana lanza el
-  motor no hay terminal donde verlos: `ytm-lite log` muestra los últimos.
+- Una sola instancia a la vez; el estado vive en `$XDG_RUNTIME_DIR/vestigium/`.
+- Los errores del motor, de mpv y de yt-dlp se guardan en `~/.local/state/vestigium/vestigium.log`
+  (con fecha; al pasar de 256 KiB se renombra a `vestigium.log.1`). Cuando la ventana lanza el
+  motor no hay terminal donde verlos: `vestigium log` muestra los últimos.
 - mpv se lanza con `--load-scripts=no` para que el plugin `mpv-mpris` (si está instalado)
   no publique un segundo reproductor.
 - La portada es la miniatura del video (`i.ytimg.com/vi/<id>/mqdefault.jpg`); KDE la descarga.
-- Si ytm-lite muere de golpe, el kernel termina mpv (`PR_SET_PDEATHSIG`).
+- Si vestigium muere de golpe, el kernel termina mpv (`PR_SET_PDEATHSIG`).
 - Las listas deben ser públicas o no listadas.
 
 ## Por qué es rápido (y el asunto de los 403)
 
 Resolver la URL de audio de una canción con yt-dlp tarda segundos; si lo hace mpv al empezar
-cada canción, se oye un silencio. ytm-lite lo evita así:
+cada canción, se oye un silencio. vestigium lo evita así:
 
 - **Precarga**: mientras suena una canción, resuelve las dos siguientes y las cambia en la cola
   de mpv por su URL directa (`src/prefetch.rs`). Cambiar de canción tarda < 0,2 s.
 - **Canción de arranque**: cada lista guardada tiene una canción ya resuelta en
-  `~/.cache/ytm-lite/warm/` (`src/warm.rs`); ▶ empieza por ella (~0,2 s). Se renueva al abrir
+  `~/.cache/vestigium/warm/` (`src/warm.rs`); ▶ empieza por ella (~0,2 s). Se renueva al abrir
   la ventana y tras cada reproducción, porque las URL caducan a las ~6 h.
 - **Cola propia**: las canciones de cada lista se guardan, así que no hace falta pedirle la
   lista a YouTube al arrancar.
@@ -191,7 +203,7 @@ cada canción, se oye un silencio. ytm-lite lo evita así:
 antes de eso googlevideo responde `403` a cualquier petición (con o sin cabeceras o rangos).
 yt-dlp lo sabe (`available_at` en su JSON; «Sleeping N seconds as required by the site») pero
 mpv no. El anuncio depende del cliente que simula yt-dlp: al de por defecto (`tv_samsung`) le
-ponen uno de ~6 s y a `visionos` ninguno. Por eso ytm-lite pide el audio como `visionos`
+ponen uno de ~6 s y a `visionos` ninguno. Por eso vestigium pide el audio como `visionos`
 (sin espera y en ~2 s en vez de ~4,5 s) y, si deja de funcionar, usa el de por defecto
 respetando `available_at`.
 
@@ -244,6 +256,30 @@ El filtro guarda unos segundos de audio para ajustar el volumen: cuesta ~6 MB fi
 crecen con el tiempo, y la CPU no cambia.
 
 ## Desarrollo
+
+### Los nombres del código
+
+Cada parte se llama con una palabra latina que dice lo que hace. El porqué está en la cabecera
+de cada archivo:
+
+| Archivo | Significado | Qué hace |
+|---|---|---|
+| `src/cor.rs` | *Cor*, el corazón | El motor: controla mpv mientras suena la música (`vestigium`) |
+| `src/facies.rs` | *Facies*, el rostro | La ventana (`vestigium-gui`) |
+| `ui/vestigium.slint` | | Cómo se ve la ventana (componente `Vestigium`) |
+| `src/tabularium.rs` | *Tabularium*, el archivo de Roma | Guarda tus listas |
+| `src/ordo.rs` | *Ordo*, el orden | La cola de canciones |
+| `src/praecursor.rs` | *Praecursor*, el que se adelanta | Prepara las canciones siguientes |
+| `src/praeludium.rs` | *Praeludium*, el preludio | La canción lista para arrancar al instante |
+| `src/arbitrium.rs` | *Arbitrium*, el albedrío | Tus preferencias |
+| `src/annales.rs` | *Annales*, la crónica | El registro de errores |
+| `src/medicus.rs` | *Medicus*, el médico | `vestigium doctor` |
+| `src/lustratio.rs` | *Lustratio*, la purificación | Borrar caché y datos |
+| `src/custos.rs` | *Custos*, el guardián | Una sola instancia a la vez |
+| `src/nuntius.rs` | *Nuntius*, el mensajero | MPRIS: le cuenta al escritorio qué suena |
+| `src/organum.rs` | *Organum*, el instrumento | Habla con mpv |
+
+### CI
 
 La CI (GitHub Actions, en un contenedor de Arch) revisa cada push a `main` y cada PR:
 `cargo fmt --check`, `cargo clippy -D warnings` y los tests. Al subir un tag `v*` compila el

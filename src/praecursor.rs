@@ -145,7 +145,7 @@ pub async fn resolve(url: &str) -> Result<Stream, ResolveError> {
                 Some(false) => {
                     let name = client.unwrap_or("por defecto");
                     eprintln!(
-                        "ytm-lite: {}: YouTube solo sirve el principio de la URL de {name}; se pide otra",
+                        "vestigium: {}: YouTube solo sirve el principio de la URL de {name}; se pide otra",
                         stream.info.id
                     );
                     last = Some(ResolveError {

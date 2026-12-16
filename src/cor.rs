@@ -1,7 +1,7 @@
 //! *Cor*: el corazón. El motor que late mientras suena la música (de *cor, cordis* viene
 //! *re-cordar*: volver a pasar por el corazón).
 //!
-//! ytm-lite: reproductor ultraligero de listas de YouTube Music.
+//! vestigium: reproductor ultraligero de listas de YouTube Music.
 //!
 //! mpv (+ yt-dlp) reproduce el audio; este proceso lo controla por IPC y lo publica en D-Bus
 //! como reproductor MPRIS, así KDE muestra título, portada y controles.
@@ -11,42 +11,43 @@ use std::process::{ExitCode, Stdio};
 use std::time::Duration;
 use tokio::process::Command;
 use tokio::signal::unix::{SignalKind, signal};
-use ytm_lite::nuntius::{self, OBSERVED, PATH, Player, Root, State};
-use ytm_lite::praecursor::Stream;
-use ytm_lite::{
+use vestigium::nuntius::{self, OBSERVED, PATH, Player, Root, State};
+use vestigium::praecursor::Stream;
+use vestigium::{
     APP, annales, arbitrium, custos, lustratio, medicus, ordo, organum, praecursor, praeludium, tabularium,
 };
 
-const BUS_NAME: &str = "org.mpris.MediaPlayer2.ytm_lite";
+const BUS_NAME: &str = "org.mpris.MediaPlayer2.vestigium";
 
 const USAGE: &str = "\
-ytm-lite: reproductor ultraligero de listas de YouTube Music
+vestigium · Vestigia manent
+Tus listas de YouTube Music como una colección de vinilos: reproductor ultraligero
 
 Uso:
-  ytm-lite toggle <url> [opciones]   Reproduce la lista; si ya suena esa misma, la detiene
-  ytm-lite play   <url> [opciones]   Reproduce la lista (reemplaza lo que esté sonando)
-  ytm-lite stop                      Detiene la reproducción
-  ytm-lite pause                     Pausa / reanuda
-  ytm-lite next | prev               Canción siguiente / anterior
-  ytm-lite status                    Muestra qué está sonando
-  ytm-lite queue                     Muestra la cola de canciones
-  ytm-lite jump <n>                  Salta a la canción n de la cola
-  ytm-lite volume [<0-100>]          Muestra o cambia el volumen (se recuerda)
-  ytm-lite normalize [on|off]        Iguala el volumen entre canciones (activado por defecto)
-  ytm-lite sleep [<minutos>|off]     Detiene la música dentro de unos minutos
-  ytm-lite log [<n>]                 Muestra los últimos n errores registrados (30 por defecto)
-  ytm-lite doctor                    Comprueba que mpv, yt-dlp y YouTube funcionan
+  vestigium toggle <url> [opciones]   Reproduce la lista; si ya suena esa misma, la detiene
+  vestigium play   <url> [opciones]   Reproduce la lista (reemplaza lo que esté sonando)
+  vestigium stop                      Detiene la reproducción
+  vestigium pause                     Pausa / reanuda
+  vestigium next | prev               Canción siguiente / anterior
+  vestigium status                    Muestra qué está sonando
+  vestigium queue                     Muestra la cola de canciones
+  vestigium jump <n>                  Salta a la canción n de la cola
+  vestigium volume [<0-100>]          Muestra o cambia el volumen (se recuerda)
+  vestigium normalize [on|off]        Iguala el volumen entre canciones (activado por defecto)
+  vestigium sleep [<minutos>|off]     Detiene la música dentro de unos minutos
+  vestigium log [<n>]                 Muestra los últimos n errores registrados (30 por defecto)
+  vestigium doctor                    Comprueba que mpv, yt-dlp y YouTube funcionan
 
 Limpieza:
-  ytm-lite clear-cache               Borra portadas y canciones de arranque y las prepara de nuevo
-  ytm-lite purge [--yes]             Detiene la música y borra todas tus listas y datos
-  ytm-lite uninstall                 Muestra el comando para desinstalar (copiar y pegar)
+  vestigium clear-cache               Borra portadas y canciones de arranque y las prepara de nuevo
+  vestigium purge [--yes]             Detiene la música y borra todas tus listas y datos
+  vestigium uninstall                 Muestra el comando para desinstalar (copiar y pegar)
 
-Listas guardadas (las mismas que ve ytm-lite-gui):
-  ytm-lite add <url> [--name <texto>]  Guarda una lista (toma nombre y portada de YouTube)
-  ytm-lite list                        Muestra las listas guardadas
-  ytm-lite remove <id>                 Borra una lista guardada
-  ytm-lite warm [<id>]                 Actualiza la lista y prepara su canción de arranque
+Listas guardadas (las mismas que ve vestigium-gui):
+  vestigium add <url> [--name <texto>]  Guarda una lista (toma nombre y portada de YouTube)
+  vestigium list                        Muestra las listas guardadas
+  vestigium remove <id>                 Borra una lista guardada
+  vestigium warm [<id>]                 Actualiza la lista y prepara su canción de arranque
                                        (todas si no hay id)
 
 Opciones:
@@ -109,6 +110,7 @@ fn notify(icon: &str, title: &str, body: &str) {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
     annales::install_panic_hook();
+    tabularium::migrate_legacy();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let paths = custos::paths();
     // Lo que lanza la ventana (sin terminal donde ver los errores) queda en el registro.
@@ -329,14 +331,14 @@ fn print_data_dirs() {
 
 async fn purge(confirmed: bool) -> Result<(), String> {
     if lustratio::existing_dirs().is_empty() {
-        println!("No hay datos de ytm-lite que borrar.");
+        println!("No hay datos de vestigium que borrar.");
         return Ok(());
     }
     if !confirmed {
         println!("Se borrarán estas carpetas (tus listas guardadas no se pueden recuperar):");
         print_data_dirs();
         if unsafe { libc::isatty(0) } == 0 {
-            return Err("Sin terminal para confirmar: usa ytm-lite purge --yes".into());
+            return Err("Sin terminal para confirmar: usa vestigium purge --yes".into());
         }
         print!("\n¿Borrar todo? Escribe «si» para confirmar: ");
         use std::io::Write;
@@ -362,12 +364,12 @@ fn uninstall() {
         lustratio::Install::Pacman => "luego quita el paquete con pacman (pide tu contraseña)",
         lustratio::Install::Manual(_) => "luego borra los archivos del programa",
     };
-    println!("Para desinstalar YT Music Lite, copia y pega en una terminal:\n");
+    println!("Para desinstalar Vestigium, copia y pega en una terminal:\n");
     println!("  {}\n", lustratio::uninstall_command(&install));
     println!("Primero detiene la música y borra tus listas y datos; {how}.\n");
     println!("Para quitar solo el programa y conservar tus listas:\n");
     println!("  {}\n", lustratio::uninstall_keep_data_command(&install));
-    println!("Carpetas de datos de ytm-lite:");
+    println!("Carpetas de datos de vestigium:");
     print_data_dirs();
 }
 
@@ -396,7 +398,7 @@ async fn status(paths: &custos::Paths) -> Result<(), String> {
     Ok(())
 }
 
-/// Cola armada por ytm-lite para una lista guardada (sin esperar a que mpv la expanda).
+/// Cola armada por vestigium para una lista guardada (sin esperar a que mpv la expanda).
 struct Queue {
     list_id: String,
     /// Canción de arranque ya resuelta: suena al instante.
@@ -443,7 +445,7 @@ async fn play(paths: &custos::Paths, opts: Opts, toggle: bool) -> Result<(), Str
         "--no-terminal",
         "--force-window=no",
         "--audio-display=no",
-        // No cargar scripts de /etc/mpv/scripts (p. ej. mpv-mpris): el MPRIS lo pone ytm-lite.
+        // No cargar scripts de /etc/mpv/scripts (p. ej. mpv-mpris): el MPRIS lo pone vestigium.
         "--load-scripts=no",
         "--ytdl-format=bestaudio",
         "--loop-playlist=inf",
@@ -461,14 +463,14 @@ async fn play(paths: &custos::Paths, opts: Opts, toggle: bool) -> Result<(), Str
     .args(arbitrium::mpv_args(&arbitrium::load()))
     .args(&opts.mpv_args);
     if queue.is_some() {
-        // mpv arranca vacío; ytm-lite le pasa la cola por IPC. Sale cuando la cola termina.
+        // mpv arranca vacío; vestigium le pasa la cola por IPC. Sale cuando la cola termina.
         cmd.arg("--idle=once");
     } else {
         // Enlace no guardado: mpv expande la lista con yt-dlp (más lento).
         cmd.arg("--idle=no").args(opts.shuffle.then_some("--shuffle")).arg("--").arg(&opts.url);
     }
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true);
-    // Si ytm-lite muere de golpe, el kernel también termina mpv.
+    // Si vestigium muere de golpe, el kernel también termina mpv.
     unsafe {
         cmd.pre_exec(|| {
             libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
@@ -542,7 +544,7 @@ async fn run_bridge(
     let list_id = queue.as_ref().map(|q| q.list_id.clone());
     let mut first_id = None;
     if let Some(mut q) = queue {
-        // Sin canción de arranque preparada: la primera la resuelve ytm-lite (~2 s con el cliente
+        // Sin canción de arranque preparada: la primera la resuelve vestigium (~2 s con el cliente
         // sin anuncios) en vez de mpv (~9 s). Si falla, mpv lo intenta a su manera.
         if q.first.is_none() && !q.urls.is_empty() {
             match praecursor::resolve(&q.urls[0]).await {
@@ -613,7 +615,7 @@ async fn run_bridge(
                                 match tokio::task::spawn_blocking(move || tabularium::refresh(&list)).await {
                                     Ok(Ok(p)) => match prefetcher.sync_queue(&mpv, &iface, &p.entries).await {
                                         Ok((0, 0)) => {}
-                                        Ok((added, removed)) => eprintln!("ytm-lite: cola actualizada: +{added} −{removed}"),
+                                        Ok((added, removed)) => eprintln!("vestigium: cola actualizada: +{added} −{removed}"),
                                         Err(e) => annales::error(&format!("actualizar cola: {e}")),
                                     },
                                     Ok(Err(e)) => annales::error(&format!("releer la lista: {e}")),

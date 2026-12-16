@@ -3,7 +3,7 @@
 //! Canción de arranque «precalentada».
 //!
 //! Para que la primera canción suene al instante, se deja resuelta de antemano una canción
-//! al azar de cada lista (`~/.cache/ytm-lite/warm/<lista>.json`). Al pulsar ▶ el motor empieza
+//! al azar de cada lista (`~/.cache/vestigium/warm/<lista>.json`). Al pulsar ▶ el motor empieza
 //! por ella y la consume; después prepara otra para la próxima vez. Las URL caducan a las
 //! ~6 h, así que también se renueva al abrir la ventana.
 

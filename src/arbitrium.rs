@@ -1,12 +1,12 @@
 //! *Arbitrium*: el albedrío. Tus preferencias, a tu arbitrio.
 //!
-//! Preferencias que se recuerdan entre sesiones: `~/.config/ytm-lite/settings.json`.
+//! Preferencias que se recuerdan entre sesiones: `~/.config/vestigium/settings.json`.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Etiqueta del filtro en mpv, para quitarlo o ponerlo con la música sonando.
-pub const NORMALIZE_LABEL: &str = "@ytmnorm";
+pub const NORMALIZE_LABEL: &str = "@vestnorm";
 
 /// Iguala el volumen entre canciones (los Tiny Desk varían hasta 6 dB). Medido con 6 de ellos:
 /// la diferencia de volumen percibido baja de 6,1 a 1,5 dB y gasta el 0,1 % de un núcleo

@@ -1,6 +1,6 @@
 //! *Custos*: el guardián. Vigila que haya una sola instancia a la vez.
 //!
-//! Una sola instancia a la vez: archivos de estado en `$XDG_RUNTIME_DIR/ytm-lite/`.
+//! Una sola instancia a la vez: archivos de estado en `$XDG_RUNTIME_DIR/vestigium/`.
 
 use crate::organum::Mpv;
 use serde_json::json;
@@ -17,12 +17,12 @@ pub struct Running {
     pub url: String,
 }
 
-/// `$XDG_RUNTIME_DIR/ytm-lite` (no la crea).
+/// `$XDG_RUNTIME_DIR/vestigium` (no la crea).
 pub fn runtime_dir() -> PathBuf {
     std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(format!("/tmp/ytm-lite-{}", unsafe { libc::getuid() })))
-        .join("ytm-lite")
+        .unwrap_or_else(|| PathBuf::from(format!("/tmp/vestigium-{}", unsafe { libc::getuid() })))
+        .join("vestigium")
 }
 
 pub fn paths() -> Paths {

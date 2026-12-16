@@ -160,7 +160,7 @@ pub async fn lean_options() -> Vec<String> {
     LEAN_OPTIONS.iter().filter(|o| known.contains(**o)).map(|o| format!("--{o}=no")).collect()
 }
 
-/// Las de [`LEAN_OPTIONS`] que el mpv instalado no reconoce (para `ytm-lite doctor`).
+/// Las de [`LEAN_OPTIONS`] que el mpv instalado no reconoce (para `vestigium doctor`).
 pub async fn unknown_lean_options() -> Vec<&'static str> {
     let known = known_options().await;
     LEAN_OPTIONS.iter().copied().filter(|o| !known.contains(*o)).collect()

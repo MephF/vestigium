@@ -1,6 +1,6 @@
 //! *Tabularium*: el archivo de Roma, donde se guardaba la memoria de la ciudad. Aquí se guardan tus listas.
 //!
-//! Listas guardadas: `~/.config/ytm-lite/playlists.json` y portadas en `~/.cache/ytm-lite/covers/`.
+//! Listas guardadas: `~/.config/vestigium/playlists.json` y portadas en `~/.cache/vestigium/covers/`.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -34,12 +34,80 @@ impl Playlist {
     }
 }
 
-pub(crate) fn xdg_dir(var: &str, fallback: &str) -> PathBuf {
+/// Nombre de las carpetas de datos: `~/.config/vestigium`, `~/.cache/vestigium`…
+const DIR: &str = "vestigium";
+/// Cómo se llamaban antes de que la app se llamara Vestigium.
+const LEGACY_DIR: &str = "ytm-lite";
+
+/// Carpetas XDG con datos de la app: (variable, valor por defecto bajo `$HOME`).
+const XDG_DIRS: [(&str, &str); 4] = [
+    ("XDG_CONFIG_HOME", ".config"),
+    ("XDG_CACHE_HOME", ".cache"),
+    ("XDG_DATA_HOME", ".local/share"),
+    ("XDG_STATE_HOME", ".local/state"),
+];
+
+fn xdg_base(var: &str, fallback: &str) -> PathBuf {
     std::env::var_os(var)
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(fallback))
-        .join("ytm-lite")
+}
+
+pub(crate) fn xdg_dir(var: &str, fallback: &str) -> PathBuf {
+    xdg_base(var, fallback).join(DIR)
+}
+
+/// La app se llamaba ytm-lite: la primera vez que arranca como Vestigium, sus carpetas de datos
+/// pasan a las nuevas (si estas aún no existen). Devuelve las que movió.
+pub fn migrate_legacy() -> Vec<PathBuf> {
+    let mut moved = Vec::new();
+    for (var, fallback) in XDG_DIRS {
+        let base = xdg_base(var, fallback);
+        match migrate_dir(&base) {
+            Ok(true) => moved.push(base.join(DIR)),
+            Ok(false) => {}
+            Err(e) => {
+                crate::annales::error(&format!("no se pudo pasar {LEGACY_DIR} a {DIR} en {}: {e}", base.display()))
+            }
+        }
+    }
+    let state = xdg_dir("XDG_STATE_HOME", ".local/state");
+    for (old, new) in [("ytm-lite.log", "vestigium.log"), ("ytm-lite.log.1", "vestigium.log.1")] {
+        if state.join(old).exists() && !state.join(new).exists() {
+            let _ = std::fs::rename(state.join(old), state.join(new));
+        }
+    }
+    // Las imágenes propias de las listas se guardan con su ruta completa.
+    let data = xdg_base("XDG_DATA_HOME", ".local/share");
+    if moved.contains(&data.join(DIR)) {
+        let mut list = load();
+        let mut changed = false;
+        for p in &mut list {
+            if let Some(icon) = p.icon.as_deref().and_then(|i| relocate(i, &data.join(LEGACY_DIR), &data.join(DIR))) {
+                p.icon = Some(icon);
+                changed = true;
+            }
+        }
+        if changed && let Err(e) = save(&list) {
+            crate::annales::error(&format!("actualizar las imágenes de las listas: {e}"));
+        }
+    }
+    moved
+}
+
+/// Mueve `base/ytm-lite` a `base/vestigium` si existe la primera y no la segunda.
+fn migrate_dir(base: &Path) -> std::io::Result<bool> {
+    let (old, new) = (base.join(LEGACY_DIR), base.join(DIR));
+    if !old.is_dir() || new.exists() {
+        return Ok(false);
+    }
+    std::fs::rename(&old, &new).map(|()| true)
+}
+
+/// `path` con `old` cambiado por `new` al principio (`None` si no empieza por `old`).
+fn relocate(path: &Path, old: &Path, new: &Path) -> Option<PathBuf> {
+    path.strip_prefix(old).ok().map(|rest| new.join(rest))
 }
 
 pub fn cache_dir() -> PathBuf {
@@ -267,6 +335,34 @@ pub fn remove(id: &str) -> Result<Playlist, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pasa_las_carpetas_de_ytm_lite_a_vestigium() {
+        let base = std::env::temp_dir().join(format!("vestigium-migra-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("ytm-lite")).unwrap();
+        std::fs::write(base.join("ytm-lite/playlists.json"), "[]").unwrap();
+        assert!(migrate_dir(&base).unwrap());
+        assert!(base.join("vestigium/playlists.json").exists());
+        assert!(!base.join("ytm-lite").exists());
+        // Ya migrada (o sin nada que migrar): no hace nada.
+        assert!(!migrate_dir(&base).unwrap());
+        // Si ya hay datos nuevos, los viejos no los pisan.
+        std::fs::create_dir_all(base.join("ytm-lite")).unwrap();
+        assert!(!migrate_dir(&base).unwrap());
+        assert!(base.join("ytm-lite").exists());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn corrige_la_ruta_de_las_imagenes() {
+        let (old, new) = (Path::new("/h/.local/share/ytm-lite"), Path::new("/h/.local/share/vestigium"));
+        assert_eq!(
+            relocate(Path::new("/h/.local/share/ytm-lite/icons/PL1.png"), old, new),
+            Some(new.join("icons/PL1.png"))
+        );
+        assert_eq!(relocate(Path::new("/otra/ruta.png"), old, new), None);
+    }
+
     use super::*;
     use serde_json::json;
 

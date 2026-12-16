@@ -1,6 +1,6 @@
 //! *Ordo*: el orden. El de las canciones en la cola.
 //!
-//! La cola vista desde fuera del motor (la ventana y `ytm-lite queue`), y las propiedades de mpv
+//! La cola vista desde fuera del motor (la ventana y `vestigium queue`), y las propiedades de mpv
 //! con las que se comunican con él.
 //!
 //! El motor cambia las entradas precargadas por su URL directa de googlevideo, que no dice qué
@@ -12,12 +12,12 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 
 /// URL directa → ID de video, de las canciones precargadas. La escribe el motor.
-pub const IDS_PROP: &str = "user-data/ytm-lite/ids";
+pub const IDS_PROP: &str = "user-data/vestigium/ids";
 /// `"<índice>:<marca>"`: el motor salta a esa entrada (resolviéndola antes si hace falta).
 /// La marca hace que pedir dos veces el mismo salto sea un cambio de valor.
-pub const JUMP_PROP: &str = "user-data/ytm-lite/jump";
+pub const JUMP_PROP: &str = "user-data/vestigium/jump";
 /// Momento (Unix, s) en que el motor detiene la música; 0 o ausente: sin temporizador.
-pub const SLEEP_PROP: &str = "user-data/ytm-lite/sleep-at";
+pub const SLEEP_PROP: &str = "user-data/vestigium/sleep-at";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {

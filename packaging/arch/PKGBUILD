@@ -1,4 +1,4 @@
-# Paquete de Arch para ytm-lite. Uso, desde esta carpeta:
+# Paquete de Arch para vestigium. Uso, desde esta carpeta:
 #
 #   makepkg -si
 #
@@ -6,13 +6,12 @@
 # guardar) y lo instala con pacman. La versión sale de `git describe`: 0.1.0alpha3 justo en el
 # tag v0.1.0-alpha.3 y 0.1.0alpha3.r2.gabc1234 dos commits después.
 
-pkgname=ytm-lite
+pkgname=vestigium
 pkgver=0.1.0alpha6
 pkgrel=1
-pkgdesc='Reproductor ultraligero de listas de YouTube Music: mpv + puente MPRIS para KDE/GNOME'
+pkgdesc='Vestigia manent: tus listas de YouTube Music como una colección de vinilos (mpv + MPRIS)'
 arch=('x86_64')
-url='https://github.com/MephF/ytm-lite'
-# Todavía sin licencia elegida.
+url='https://github.com/MephF/vestigium'
 license=('GPL-3.0-or-later')
 depends=(
   'curl'
@@ -27,10 +26,13 @@ depends=(
   'yt-dlp'
 )
 makedepends=('cargo' 'git')
+# Antes se llamaba ytm-lite: este paquete lo reemplaza (las carpetas de datos se migran solas).
+replaces=('ytm-lite')
+conflicts=('ytm-lite')
 # Los binarios ya salen sin símbolos (strip en Cargo.toml): un paquete -debug quedaría vacío.
 options=('!debug')
 # Mensajes al instalar y al desinstalar (qué carpetas de datos quedan).
-install=ytm-lite.install
+install=vestigium.install
 optdepends=(
   'deno: yt-dlp lo usa para descifrar las URL de YouTube (recomendado)'
   'ffmpeg: recortar las imágenes personalizadas de las listas'
@@ -73,8 +75,8 @@ check() {
 
 package() {
   cd "$pkgname"
-  install -Dm755 target/release/ytm-lite target/release/ytm-lite-gui -t "$pkgdir/usr/bin/"
-  install -Dm644 assets/ytm-lite-gui.desktop -t "$pkgdir/usr/share/applications/"
-  install -Dm644 assets/ytm-lite.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps/"
+  install -Dm755 target/release/vestigium target/release/vestigium-gui -t "$pkgdir/usr/bin/"
+  install -Dm644 assets/vestigium.desktop -t "$pkgdir/usr/share/applications/"
+  install -Dm644 assets/vestigium.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps/"
   install -Dm644 README.md -t "$pkgdir/usr/share/doc/$pkgname/"
 }
