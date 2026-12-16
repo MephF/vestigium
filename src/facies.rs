@@ -623,7 +623,7 @@ fn main() -> Result<(), slint::PlatformError> {
 mod tests {
     use super::*;
     use i_slint_backend_testing::ElementHandle;
-    use slint::platform::PointerEventButton;
+    use slint::platform::{Key, PointerEventButton, WindowEvent};
     use std::rc::Rc;
 
     type Calls = Rc<RefCell<Vec<String>>>;
@@ -644,7 +644,7 @@ mod tests {
     /// solo se anota en `calls`.
     fn window(calls: &Calls) -> Vestigium {
         let ui = Vestigium::new().unwrap();
-        ui.window().set_size(slint::LogicalSize::new(520.0, 600.0));
+        ui.window().set_size(slint::LogicalSize::new(960.0, 600.0));
         ui.set_playlists(ModelRc::new(VecModel::from(vec![
             playlist("PL1", "Tiny Desk", false),
             playlist("PL2", "Mi lista", true),
@@ -732,6 +732,11 @@ mod tests {
         find(ui, label).single_click(PointerEventButton::Left).await;
     }
 
+    fn key(ui: &Vestigium, key: Key) {
+        ui.window().dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        ui.window().dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+    }
+
     /// Comprueba que desde el último `expect` se registraron exactamente estas acciones.
     fn expect(calls: &Calls, step: &str, wanted: &[&str]) {
         let got = std::mem::take(&mut *calls.borrow_mut());
@@ -793,12 +798,16 @@ mod tests {
         assert!(!ui.get_normalize());
         click(&ui, "Quitar temporizador").await;
         expect(&calls, "quitar temporizador", &["sleep 0"]);
-        // Un clic en medio del deslizador pone el volumen a la mitad.
-        click(&ui, "Opciones de reproducción").await;
+        // El botón de la luna abre las mismas opciones.
+        click(&ui, "Temporizador").await;
+        click(&ui, "60 min").await;
+        expect(&calls, "luna → 60 min", &["sleep 60"]);
+        // Un clic en medio del deslizador de la barra pone el volumen a la mitad.
         ui.set_now_volume(80.0);
         click(&ui, "Volumen").await;
         expect(&calls, "deslizador de volumen", &["volume 50"]);
         assert_eq!(ui.get_now_volume(), 50.0);
+        click(&ui, "Opciones de reproducción").await;
         click(&ui, "Igualar volumen").await;
         expect(&calls, "marcar igualar volumen", &["normalize true"]);
         click(&ui, "Opciones de reproducción").await;
@@ -806,6 +815,28 @@ mod tests {
         expect(&calls, "menú → Ver cola", &["open-queue"]);
         click(&ui, "Cerrar cola").await;
         let _ = std::mem::take(&mut *calls.borrow_mut());
+
+        // El botón de la cola de la barra, y Esc para cerrarla.
+        click(&ui, "Cola").await;
+        expect(&calls, "botón Cola", &["open-queue"]);
+        key(&ui, Key::Escape);
+        expect(&calls, "Esc cierra la cola", &["close-queue"]);
+
+        // Pantalla completa: con su botón, con F11, y Esc para salir.
+        assert!(!ui.window().is_fullscreen());
+        click(&ui, "Pantalla completa").await;
+        assert!(ui.window().is_fullscreen(), "el botón no puso la pantalla completa");
+        key(&ui, Key::Escape);
+        assert!(!ui.window().is_fullscreen(), "Esc no salió de la pantalla completa");
+        key(&ui, Key::F11);
+        assert!(ui.window().is_fullscreen(), "F11 no puso la pantalla completa");
+        key(&ui, Key::F11);
+        assert!(!ui.window().is_fullscreen(), "F11 no salió de la pantalla completa");
+        // También con el cursor en el campo del enlace: el campo deja pasar F11.
+        click(&ui, "Pega el enlace de una lista…").await;
+        key(&ui, Key::F11);
+        assert!(ui.window().is_fullscreen(), "F11 no llega desde el campo del enlace");
+        key(&ui, Key::F11);
 
         // Menú ⋮ del encabezado.
         click(&ui, "Menú").await;

@@ -622,13 +622,15 @@ export component Vestigium inherits Window {
     in property <bool> experimental;
 
     title: root.app-name;
-    preferred-width: 520px;
-    preferred-height: 600px;
-    min-width: 380px;
-    min-height: 420px;
+    // Pensada para PC: cabe en una pantalla de 1366×768 y crece hasta pantalla completa (F11).
+    preferred-width: 1200px;
+    preferred-height: 760px;
+    min-width: 960px;
+    min-height: 600px;
     background: Palette.base;
     default-font-family: Fonts.text;
     default-font-size: Fonts.base;
+    forward-focus: keys;
 
     in property <[PlaylistItem]> playlists;
     in-out property <string> url-text;
@@ -679,157 +681,229 @@ export component Vestigium inherits Window {
     callback set-normalize(bool);
     callback set-sleep(int);
 
-    VerticalLayout {
-        // Encabezado: título + campo para pegar el enlace
+    // El color de la app: rojo, o ámbar en la Officina, como la etiqueta del icono.
+    property <color> tint: root.experimental ? Palette.officina : Palette.accent;
+
+    // Atajos de teclado: F11, pantalla completa; Esc cierra lo que esté abierto encima.
+    // Se miran antes que el campo de texto, que si no se quedaría con ellas; las demás teclas
+    // siguen su camino.
+    keys := FocusScope {
+        capture-key-pressed(event) => {
+            if event.text == Key.F11 {
+                root.full-screen = !root.full-screen;
+                return accept;
+            }
+            if event.text == Key.Escape {
+                if root.uninstall-open {
+                    root.uninstall-open = false;
+                    return accept;
+                }
+                if root.queue-open {
+                    root.close-queue();
+                    return accept;
+                }
+                if root.full-screen {
+                    root.full-screen = false;
+                    return accept;
+                }
+            }
+            reject
+        }
+
         VerticalLayout {
-            padding: Space.md;
-            padding-bottom: Space.sm;
-            spacing: Space.sm;
+            padding: Space.xs;
+            spacing: Space.xs;
 
+            // Barra superior: la app a la izquierda, el enlace en el centro, el menú a la derecha.
             HorizontalLayout {
-                spacing: Space.sm;
-                // El icono de la app: un vinilo cuyos surcos son una huella (assets/generar-icono.py).
-                Image {
-                    width: 40px;
-                    height: 40px;
-                    source: root.experimental ? @image-url("../assets/vestigium-officina.svg") : @image-url("../assets/vestigium.svg");
-                }
-                VerticalLayout {
-                    alignment: center;
-                    horizontal-stretch: 1;
-                    Text {
-                        text: root.app-name;
-                        font-family: Fonts.display;
-                        font-size: Fonts.lg;
-                        font-weight: Fonts.bold;
-                        color: Palette.text;
-                    }
-                    Text {
-                        text: root.motto;
-                        font-size: Fonts.sm;
-                        font-italic: true;
-                        // La Officina se distingue en ámbar, como su icono.
-                        color: root.experimental ? Palette.officina : Palette.muted;
-                    }
-                }
-                VerticalLayout {
-                    alignment: center;
-                    IconButton {
-                        icon: Icons.more-vert;
-                        label: "Menú";
-                        clicked => { app-menu.show(); }
-                    }
-                }
-            }
-
-            HorizontalLayout {
-                spacing: Space.xs;
-                PillInput {
-                    horizontal-stretch: 1;
-                    icon: Icons.link;
-                    placeholder: "Pega aquí el enlace de una lista…";
-                    text <=> root.url-text;
-                    enabled: !root.busy;
-                    accepted(text) => { root.add(text); }
-                }
-                PillButton {
-                    text: root.busy ? "Buscando…" : "Añadir";
-                    accent: true;
-                    enabled: !root.busy && root.url-text != "";
-                    clicked => { root.add(root.url-text); }
-                }
-            }
-
-            if root.message != "": Text {
-                text: root.message;
-                wrap: word-wrap;
-                font-size: Fonts.sm;
-                color: root.message-is-error ? Palette.error : Palette.ok;
-            }
-        }
-
-        app-menu := PopupWindow {
-            x: root.width - self.width - Space.md;
-            y: 56px;
-            width: 250px;
-
-            MenuSurface {
-                VerticalLayout {
-                    padding: Space.xxs;
-                    MenuItem {
-                        text: "Borrar caché";
-                        icon: Icons.delete;
-                        clicked => { root.clear-cache(); }
-                    }
-                    MenuItem {
-                        text: "Desinstalar…";
-                        icon: Icons.close;
-                        clicked => { root.show-uninstall(); }
-                    }
-                    MenuItem {
-                        text: "Borrar todos mis datos…";
-                        icon: Icons.delete;
-                        danger: true;
-                        clicked => { root.purge(); }
-                    }
-                }
-            }
-        }
-
-        // Listas guardadas
-        Rectangle {
-            vertical-stretch: 1;
-            background: Palette.bg;
-            border-radius: Radius.lg;
-
-            if root.playlists.length == 0: VerticalLayout {
-                alignment: center;
-                padding: Space.xl;
-                spacing: Space.xs;
-                Text {
-                    text: "Aún no tienes listas";
-                    font-size: Fonts.lg;
-                    font-weight: Fonts.bold;
-                    color: Palette.text;
-                    horizontal-alignment: center;
-                }
-                Text {
-                    text: "En YouTube Music abre una lista, pulsa Compartir → Copiar enlace y pégalo arriba.";
-                    wrap: word-wrap;
-                    color: Palette.muted;
-                    horizontal-alignment: center;
-                }
-            }
-            if root.playlists.length > 0: ListView {
-                for item in root.playlists: VerticalLayout {
-                    padding-left: Space.xs;
-                    padding-right: Space.xs;
-                    padding-top: Space.xxs;
-                    PlaylistRow {
-                        item: item;
-                        play => { root.play(item.id); }
-                        rename => { root.rename(item.id); }
-                        change-image => { root.change-image(item.id); }
-                        reset-image => { root.reset-image(item.id); }
-                        remove => { root.remove(item.id); }
-                    }
-                }
-            }
-        }
-
-        // Barra de lo que está sonando
-        if root.now-active: Rectangle {
-            height: Sizes.bar;
-            background: Palette.base;
-
-            HorizontalLayout {
+                height: 64px;
                 padding-left: Space.sm;
-                padding-right: Space.xs;
-                spacing: Space.xxs;
+                padding-right: Space.xxs;
+                spacing: Space.md;
+
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    min-width: 0;
+                    preferred-width: 0;
+                    spacing: Space.sm;
+                    // El icono de la app: un vinilo cuyos surcos son una huella (assets/generar-icono.py).
+                    VerticalLayout {
+                        alignment: center;
+                        Image {
+                            width: 44px;
+                            height: 44px;
+                            source: root.experimental ? @image-url("../assets/vestigium-officina.svg") : @image-url("../assets/vestigium.svg");
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Text {
+                            text: root.app-name;
+                            font-family: Fonts.display;
+                            font-size: Fonts.lg;
+                            font-weight: Fonts.bold;
+                            color: Palette.text;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: root.motto;
+                            font-size: Fonts.sm;
+                            font-italic: true;
+                            color: root.experimental ? Palette.officina : Palette.muted;
+                            overflow: elide;
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    HorizontalLayout {
+                        width: min(560px, root.width - 560px);
+                        spacing: Space.xs;
+                        PillInput {
+                            horizontal-stretch: 1;
+                            icon: Icons.link;
+                            placeholder: "Pega el enlace de una lista…";
+                            text <=> root.url-text;
+                            enabled: !root.busy;
+                            accepted(text) => { root.add(text); }
+                        }
+                        PillButton {
+                            text: root.busy ? "Buscando…" : "Añadir";
+                            accent: true;
+                            enabled: !root.busy && root.url-text != "";
+                            clicked => { root.add(root.url-text); }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    min-width: 0;
+                    preferred-width: 0;
+                    alignment: end;
+                    spacing: Space.xxs;
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            icon: root.full-screen ? Icons.fullscreen-exit : Icons.fullscreen;
+                            label: root.full-screen ? "Salir de pantalla completa" : "Pantalla completa";
+                            clicked => { root.full-screen = !root.full-screen; }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            icon: Icons.more-vert;
+                            label: "Menú";
+                            clicked => { app-menu.show(); }
+                        }
+                    }
+                }
+            }
+
+            // El panel de las listas guardadas.
+            Rectangle {
+                vertical-stretch: 1;
+                background: Palette.bg;
+                border-radius: Radius.lg;
+                clip: true;
+
+                // Un velo del color de la app arriba, como el de Spotify sobre cada página.
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: 260px;
+                    background: @linear-gradient(180deg, root.tint.with-alpha(0.22) 0%, root.tint.with-alpha(0) 100%);
+                }
+
+                VerticalLayout {
+                    padding: Space.lg;
+                    padding-bottom: 0;
+                    spacing: Space.md;
+
+                    // Cabecera de la sección.
+                    VerticalLayout {
+                        padding-left: Space.xs;
+                        padding-top: Space.xs;
+                        spacing: Space.xxs;
+                        Text {
+                            text: "Tu colección";
+                            font-size: 32px;
+                            font-weight: Fonts.bold;
+                            color: Palette.text;
+                        }
+                        Text {
+                            text: root.playlists.length == 1 ? "1 lista" : root.playlists.length + " listas";
+                            color: Palette.muted;
+                        }
+                    }
+
+                    if root.message != "": Text {
+                        x: Space.xs;
+                        text: root.message;
+                        wrap: word-wrap;
+                        color: root.message-is-error ? Palette.error : Palette.ok;
+                    }
+
+                    if root.playlists.length == 0: VerticalLayout {
+                        vertical-stretch: 1;
+                        alignment: center;
+                        spacing: Space.sm;
+                        HorizontalLayout {
+                            alignment: center;
+                            Icon {
+                                source: Icons.queue;
+                                size: 64px;
+                                color: Palette.subtle;
+                            }
+                        }
+                        Text {
+                            text: "Aún no tienes listas";
+                            font-size: Fonts.lg;
+                            font-weight: Fonts.bold;
+                            color: Palette.text;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: "En YouTube Music abre una lista, pulsa Compartir → Copiar enlace y pégalo arriba.";
+                            wrap: word-wrap;
+                            color: Palette.muted;
+                            horizontal-alignment: center;
+                        }
+                    }
+                    if root.playlists.length > 0: ListView {
+                        vertical-stretch: 1;
+                        for item in root.playlists: VerticalLayout {
+                            padding-bottom: Space.xxs;
+                            PlaylistRow {
+                                item: item;
+                                play => { root.play(item.id); }
+                                rename => { root.rename(item.id); }
+                                change-image => { root.change-image(item.id); }
+                                reset-image => { root.reset-image(item.id); }
+                                remove => { root.remove(item.id); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Barra de lo que está sonando, a todo el ancho: lo que suena a la izquierda, los
+            // controles en el centro y el volumen y las opciones a la derecha.
+            if root.now-active: Rectangle {
+                height: Sizes.bar;
+                // Ancho de cada lado: los controles quedan siempre en el centro exacto.
+                property <length> side: (self.width - controls.preferred-width) / 2 - Space.md;
 
                 // Portada y título: abren la cola.
                 Rectangle {
-                    horizontal-stretch: 1;
+                    x: Space.xs;
+                    width: parent.side - Space.xs;
+                    accessible-role: button;
+                    accessible-label: "Ver cola";
+                    accessible-action-default => { root.open-queue(); }
                     HorizontalLayout {
                         spacing: Space.sm;
                         VerticalLayout {
@@ -862,177 +936,230 @@ export component Vestigium inherits Window {
                         mouse-cursor: pointer;
                         clicked => { root.open-queue(); }
                     }
-                    accessible-role: button;
-                    accessible-label: "Ver cola";
-                    accessible-action-default => { root.open-queue(); }
                 }
-                VerticalLayout {
-                    alignment: center;
-                    IconButton {
-                        icon: Icons.prev;
-                        label: "Anterior";
-                        clicked => { root.prev(); }
-                    }
-                }
-                VerticalLayout {
-                    alignment: center;
-                    IconButton {
-                        icon: root.now-paused ? Icons.play : Icons.pause;
-                        label: root.now-paused ? "Reanudar" : "Pausa";
-                        primary: true;
-                        size: Sizes.control-lg;
-                        icon-size: 28px;
-                        clicked => { root.play-pause(); }
-                    }
-                }
-                VerticalLayout {
-                    alignment: center;
-                    IconButton {
-                        icon: Icons.next;
-                        label: "Siguiente";
-                        clicked => { root.next(); }
-                    }
-                }
-                VerticalLayout {
-                    alignment: center;
-                    IconButton {
-                        icon: Icons.stop;
-                        label: "Detener";
-                        clicked => { root.stop(); }
-                    }
-                }
-                VerticalLayout {
-                    alignment: center;
-                    IconButton {
-                        icon: Icons.more-vert;
-                        label: "Opciones de reproducción";
-                        clicked => { bar-menu.show(); }
-                    }
-                }
-            }
 
-            // Opciones de reproducción. Solo se cierra al hacer clic fuera: así se puede mover el volumen.
-            bar-menu := PopupWindow {
-                close-policy: PopupClosePolicy.close-on-click-outside;
-                x: parent.width - self.width - Space.xs;
-                y: -self.height - Space.xs;
-                width: 300px;
-
-                MenuSurface {
+                controls := HorizontalLayout {
+                    x: (parent.width - self.preferred-width) / 2;
+                    width: self.preferred-width;
+                    spacing: Space.xs;
                     VerticalLayout {
-                        padding: Space.xs;
-                        spacing: Space.xs;
+                        alignment: center;
+                        IconButton {
+                            icon: Icons.stop;
+                            label: "Detener";
+                            icon-size: Sizes.icon-sm;
+                            clicked => { root.stop(); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            icon: Icons.prev;
+                            label: "Anterior";
+                            icon-size: 28px;
+                            clicked => { root.prev(); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            icon: root.now-paused ? Icons.play : Icons.pause;
+                            label: root.now-paused ? "Reanudar" : "Pausa";
+                            primary: true;
+                            size: Sizes.control-lg;
+                            icon-size: 28px;
+                            clicked => { root.play-pause(); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            icon: Icons.next;
+                            label: "Siguiente";
+                            icon-size: 28px;
+                            clicked => { root.next(); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            icon: Icons.sleep;
+                            label: "Temporizador";
+                            active: root.sleep-min > 0;
+                            icon-size: Sizes.icon-sm;
+                            clicked => { bar-menu.show(); }
+                        }
+                    }
+                }
 
-                        MenuItem {
-                            text: "Ver cola";
+                HorizontalLayout {
+                    x: parent.width - parent.side;
+                    width: parent.side - Space.xs;
+                    alignment: end;
+                    spacing: Space.xxs;
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
                             icon: Icons.queue;
-                            clicked => {
-                                bar-menu.close();
-                                root.open-queue();
-                            }
+                            label: "Cola";
+                            active: root.queue-open;
+                            icon-size: Sizes.icon-sm;
+                            clicked => { root.open-queue(); }
                         }
-                        Rectangle { height: 1px; background: Palette.line; }
-                        HorizontalLayout {
-                            padding-left: Space.sm;
-                            padding-right: Space.xs;
-                            spacing: Space.sm;
-                            VerticalLayout {
-                                alignment: center;
-                                Icon {
-                                    source: root.now-volume == 0 ? Icons.volume-off : Icons.volume;
-                                    size: Sizes.icon-sm;
-                                    color: Palette.muted;
-                                }
-                            }
-                            AccentSlider {
-                                label: "Volumen";
-                                value <=> root.now-volume;
-                                released(v) => { root.set-volume(v); }
-                            }
-                            Text {
-                                width: 28px;
-                                text: Math.round(root.now-volume);
-                                color: Palette.muted;
-                                font-size: Fonts.xs;
-                                horizontal-alignment: right;
-                                vertical-alignment: center;
-                            }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Icon {
+                            source: root.now-volume == 0 ? Icons.volume-off : Icons.volume;
+                            size: Sizes.icon-sm;
+                            color: Palette.muted;
                         }
-                        HorizontalLayout {
-                            padding-left: Space.sm;
-                            AccentCheckBox {
-                                text: "Igualar volumen";
-                                checked <=> root.normalize;
-                                toggled => { root.set-normalize(self.checked); }
-                            }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        AccentSlider {
+                            width: 120px;
+                            horizontal-stretch: 0;
+                            label: "Volumen";
+                            value <=> root.now-volume;
+                            released(v) => { root.set-volume(v); }
                         }
-                        Rectangle { height: 1px; background: Palette.line; }
-                        HorizontalLayout {
-                            padding-left: Space.sm;
-                            spacing: Space.xs;
-                            Icon {
-                                source: Icons.sleep;
-                                size: 18px;
-                                color: root.sleep-min > 0 ? Palette.accent : Palette.muted;
-                            }
-                            Text {
-                                text: root.sleep-min > 0 ? "Se apaga en " + root.sleep-min + " min" : "Apagar la música en";
-                                color: root.sleep-min > 0 ? Palette.accent : Palette.muted;
-                                font-size: Fonts.sm;
-                                vertical-alignment: center;
-                            }
-                        }
-                        HorizontalLayout {
-                            padding-left: Space.xs;
-                            spacing: Space.xs;
-                            alignment: start;
-                            // Sin `for`: el backend de pruebas ubica mal los elementos repetidos dentro de un
-                            // PopupWindow, y así los tests de clics pueden pulsarlos.
-                            Chip {
-                                text: "15 min";
-                                clicked => {
-                                    bar-menu.close();
-                                    root.set-sleep(15);
-                                }
-                            }
-                            Chip {
-                                text: "30 min";
-                                clicked => {
-                                    bar-menu.close();
-                                    root.set-sleep(30);
-                                }
-                            }
-                            Chip {
-                                text: "60 min";
-                                clicked => {
-                                    bar-menu.close();
-                                    root.set-sleep(60);
-                                }
-                            }
-                            Chip {
-                                text: "90 min";
-                                clicked => {
-                                    bar-menu.close();
-                                    root.set-sleep(90);
-                                }
-                            }
-                        }
-                        // Siempre creado (oculto sin temporizador) por la misma razón que los minutos.
-                        MenuItem {
-                            visible: root.sleep-min > 0;
-                            height: self.visible ? Sizes.menu-item : 0px;
-                            text: "Quitar temporizador";
-                            danger: true;
-                            clicked => {
-                                bar-menu.close();
-                                root.set-sleep(0);
-                            }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            icon: Icons.more-vert;
+                            label: "Opciones de reproducción";
+                            clicked => { bar-menu.show(); }
                         }
                     }
                 }
             }
         }
     }
+
+    app-menu := PopupWindow {
+        x: root.width - self.width - Space.md;
+        y: 64px;
+        width: 260px;
+
+        MenuSurface {
+            VerticalLayout {
+                padding: Space.xxs;
+                MenuItem {
+                    text: "Borrar caché";
+                    icon: Icons.delete;
+                    clicked => { root.clear-cache(); }
+                }
+                MenuItem {
+                    text: "Desinstalar…";
+                    icon: Icons.close;
+                    clicked => { root.show-uninstall(); }
+                }
+                MenuItem {
+                    text: "Borrar todos mis datos…";
+                    icon: Icons.delete;
+                    danger: true;
+                    clicked => { root.purge(); }
+                }
+            }
+        }
+    }
+
+    // Opciones de reproducción. Solo se cierra al hacer clic fuera.
+    bar-menu := PopupWindow {
+        close-policy: PopupClosePolicy.close-on-click-outside;
+        x: root.width - self.width - Space.md;
+        y: root.height - Sizes.bar - self.height;
+        width: 320px;
+
+        MenuSurface {
+            VerticalLayout {
+                padding: Space.xs;
+                spacing: Space.xs;
+
+                MenuItem {
+                    text: "Ver cola";
+                    icon: Icons.queue;
+                    clicked => {
+                        bar-menu.close();
+                        root.open-queue();
+                    }
+                }
+                HorizontalLayout {
+                    padding-left: Space.sm;
+                    AccentCheckBox {
+                        text: "Igualar volumen";
+                        checked <=> root.normalize;
+                        toggled => { root.set-normalize(self.checked); }
+                    }
+                }
+                Rectangle { height: 1px; background: Palette.line; }
+                HorizontalLayout {
+                    padding-left: Space.sm;
+                    spacing: Space.xs;
+                    Icon {
+                        source: Icons.sleep;
+                        size: 18px;
+                        color: root.sleep-min > 0 ? Palette.accent : Palette.muted;
+                    }
+                    Text {
+                        text: root.sleep-min > 0 ? "Se apaga en " + root.sleep-min + " min" : "Apagar la música en";
+                        color: root.sleep-min > 0 ? Palette.accent : Palette.muted;
+                        font-size: Fonts.sm;
+                        vertical-alignment: center;
+                    }
+                }
+                HorizontalLayout {
+                    padding-left: Space.xs;
+                    spacing: Space.xs;
+                    alignment: start;
+                    // Sin `for`: el backend de pruebas ubica mal los elementos repetidos dentro de un
+                    // PopupWindow, y así los tests de clics pueden pulsarlos.
+                    Chip {
+                        text: "15 min";
+                        clicked => {
+                            bar-menu.close();
+                            root.set-sleep(15);
+                        }
+                    }
+                    Chip {
+                        text: "30 min";
+                        clicked => {
+                            bar-menu.close();
+                            root.set-sleep(30);
+                        }
+                    }
+                    Chip {
+                        text: "60 min";
+                        clicked => {
+                            bar-menu.close();
+                            root.set-sleep(60);
+                        }
+                    }
+                    Chip {
+                        text: "90 min";
+                        clicked => {
+                            bar-menu.close();
+                            root.set-sleep(90);
+                        }
+                    }
+                }
+                // Siempre creado (oculto sin temporizador) por la misma razón que los minutos.
+                MenuItem {
+                    visible: root.sleep-min > 0;
+                    height: self.visible ? Sizes.menu-item : 0px;
+                    text: "Quitar temporizador";
+                    danger: true;
+                    clicked => {
+                        bar-menu.close();
+                        root.set-sleep(0);
+                    }
+                }
+            }
+        }
+    }
+
     // Cola de canciones: un clic salta a esa canción.
     if root.queue-open: Rectangle {
         x: 0;
@@ -1046,10 +1173,10 @@ export component Vestigium inherits Window {
         }
 
         Rectangle {
-            x: Space.md;
-            y: Space.md;
-            width: root.width - 2 * Space.md;
-            height: root.height - 2 * Space.md;
+            width: min(760px, root.width - 2 * Space.lg);
+            height: root.height - 2 * Space.lg;
+            x: (root.width - self.width) / 2;
+            y: Space.lg;
             background: Palette.surface;
             border-radius: Radius.xl;
             border-width: 1px;
@@ -1060,14 +1187,14 @@ export component Vestigium inherits Window {
             TouchArea {}
 
             VerticalLayout {
-                padding: Space.md;
-                spacing: Space.xs;
+                padding: Space.lg;
+                spacing: Space.sm;
 
                 HorizontalLayout {
                     padding-left: Space.xs;
                     Text {
                         text: root.queue.length > 0 ? "Cola · " + root.queue.length + " canciones" : "Cola";
-                        font-size: Fonts.lg;
+                        font-size: Fonts.xl;
                         font-weight: Fonts.bold;
                         color: Palette.text;
                         vertical-alignment: center;
@@ -1113,8 +1240,8 @@ export component Vestigium inherits Window {
         }
 
         Rectangle {
-            x: Space.md;
-            width: root.width - 2 * Space.md;
+            width: min(680px, root.width - 2 * Space.lg);
+            x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
             height: panel.preferred-height;
             background: Palette.surface;
@@ -1132,7 +1259,7 @@ export component Vestigium inherits Window {
 
                 Text {
                     text: "Desinstalar " + root.app-name;
-                    font-size: Fonts.lg;
+                    font-size: Fonts.xl;
                     font-weight: Fonts.bold;
                     color: Palette.text;
                 }

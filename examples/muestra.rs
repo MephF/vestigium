@@ -1,7 +1,7 @@
 //! Muestra de la ventana con datos de prueba, para revisar el diseño sin el motor ni sonido.
 //! No se instala: solo sirve para hacer capturas mientras se trabaja en la interfaz.
 //!
-//!     cargo run --example muestra [vacia|cola|desinstalar|acerca|officina]
+//!     cargo run --example muestra [vacia|cola|desinstalar|acerca|officina] [ANCHOxALTO]
 //!
 //! Las portadas salen de la caché de Vestigium, si las hay.
 
@@ -17,6 +17,12 @@ fn cover(dir: &str, id: &str) -> Option<Image> {
 fn main() {
     let mode = std::env::args().nth(1).unwrap_or_default();
     let ui = Vestigium::new().unwrap();
+    if let Some((w, h)) = std::env::args().nth(2).and_then(|s| {
+        let (w, h) = s.split_once('x')?;
+        Some((w.parse().ok()?, h.parse().ok()?))
+    }) {
+        ui.window().set_size(slint::LogicalSize::new(w, h));
+    }
 
     if mode == "officina" {
         ui.set_app_name("Vestigium Officina".into());
