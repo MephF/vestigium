@@ -1,5 +1,6 @@
-# Comprueba cada push y PR; con un tag v* compila el paquete, lo publica en la release y en el
-# repositorio de pacman (release `repo`).
+# Comprueba cada push y PR. Con un tag v* compila Vestigium, lo publica en la release y en el
+# repositorio de pacman [vestigium] (release `repo`). Con cada push a dev compila Vestigium
+# Officina, la versión experimental, y la publica en [vestigium-officina] (release `repo-officina`).
 #
 # Corre en un contenedor de Arch, igual que el equipo donde se usa: el paquete y los binarios
 # del tarball se enlazan contra las mismas bibliotecas.
@@ -39,6 +40,10 @@ jobs:
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: Tests
         run: cargo test --locked
+      - name: Clippy y tests de la Officina
+        run: |
+          cargo clippy --all-targets --locked --features officina -- -D warnings
+          cargo test --locked --lib --features officina
 
   package:
     name: Paquete de Arch y tarball
@@ -121,3 +126,40 @@ jobs:
           export GNUPGHOME=$(mktemp -d)
           gpg --batch --import <<< "$FIRMA_GPG"
           packaging/arch/publicar-repo.sh dist/vestigium-*.pkg.tar.zst
+
+  officina:
+    name: Vestigium Officina (experimental)
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && github.repository == 'MephF/vestigium'
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    permissions:
+      contents: write
+    # Si llegan varios cambios seguidos, solo se publica el último.
+    concurrency:
+      group: officina
+      cancel-in-progress: true
+    steps:
+      - name: Instalar dependencias
+        run: pacman -Syu --noconfirm --needed rust git github-cli fontconfig freetype2
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # git describe necesita los tags
+      - name: Compilar con el PKGBUILD de la Officina
+        run: |
+          useradd -m builder
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git checkout -B ci-build
+          chown -R builder "$GITHUB_WORKSPACE"
+          cd packaging/officina
+          sudo -u builder git config --global --add safe.directory '*'
+          sudo -u builder makepkg --nodeps --nocheck --noconfirm
+      - name: Publicar en el repositorio de pacman de la Officina
+        env:
+          FIRMA_GPG: ${{ secrets.VESTIGIUM_FIRMA_GPG }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          export GNUPGHOME=$(mktemp -d)
+          gpg --batch --import <<< "$FIRMA_GPG"
+          packaging/arch/publicar-repo.sh packaging/officina/vestigium-officina-*.pkg.tar.zst

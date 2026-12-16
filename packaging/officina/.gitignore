@@ -1,0 +1,5 @@
+src/
+pkg/
+vestigium/
+*.pkg.tar.*
+*.log
