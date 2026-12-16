@@ -162,6 +162,7 @@ jobs:
     container: public.ecr.aws/docker/library/archlinux:base-devel
     permissions:
       contents: read
+      actions: read
       pages: write
       id-token: write
     environment:
@@ -195,5 +196,19 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+      - name: Esperar a que GitHub registre lo subido
+        # deploy-pages busca el artefacto una sola vez; si la API aún no lo lista (a veces tarda
+        # unos segundos), falla con «No artifacts named github-pages».
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for i in $(seq 1 24); do
+            gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/artifacts" \
+              --jq '.artifacts[].name' | grep -qx github-pages && exit 0
+            sleep 5
+          done
+          echo "GitHub no registró el artefacto github-pages en 2 minutos" >&2
+          exit 1
       - id: deploy
         uses: actions/deploy-pages@v4
