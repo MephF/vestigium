@@ -1,4 +1,4 @@
-import { LineEdit, Button, ListView } from "std-widgets.slint";
+import { LineEdit, Button, ListView, Slider, CheckBox } from "std-widgets.slint";
 
 export struct PlaylistItem {
     id: string,
@@ -10,6 +10,11 @@ export struct PlaylistItem {
     playing: bool,
 }
 
+export struct QueueItem {
+    title: string,
+    current: bool,
+}
+
 // Iconos Material (24x24) como paths SVG: no dependen de las fuentes instaladas.
 global Icons {
     out property <string> play: "M8 5v14l11-7z";
@@ -18,6 +23,9 @@ global Icons {
     out property <string> next: "M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z";
     out property <string> prev: "M6 6h2v12H6zm3.5 6l8.5 6V6z";
     out property <string> more: "M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z";
+    out property <string> queue: "M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z";
+    out property <string> volume: "M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z";
+    out property <string> close: "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z";
     out property <string> note: "M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z";
 }
 
@@ -36,6 +44,8 @@ global Palette {
 
 component IconButton inherits Rectangle {
     in property <string> icon;
+    // Nombre para lectores de pantalla y para los tests de clics.
+    in property <string> label;
     in property <bool> accent;
     in property <length> size: 36px;
     in property <length> icon-size: 20px;
@@ -44,6 +54,9 @@ component IconButton inherits Rectangle {
     width: root.size;
     height: root.size;
     border-radius: root.size / 2;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
     background: root.accent
         ? (touch.pressed ? Palette.accent-pressed : touch.has-hover ? Palette.accent-hover : Palette.accent)
         : (touch.pressed ? #ffffff26 : touch.has-hover ? #ffffff17 : transparent);
@@ -71,6 +84,9 @@ component MenuItem inherits Rectangle {
     height: 34px;
     border-radius: 6px;
     background: touch.has-hover ? #ffffff14 : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
 
     HorizontalLayout {
         padding-left: 12px;
@@ -164,6 +180,7 @@ component PlaylistRow inherits Rectangle {
             alignment: center;
             IconButton {
                 icon: root.item.playing ? Icons.stop : Icons.play;
+                label: (root.item.playing ? "Detener " : "Reproducir ") + root.item.name;
                 accent: true;
                 clicked => { root.play(); }
             }
@@ -172,6 +189,7 @@ component PlaylistRow inherits Rectangle {
             alignment: center;
             IconButton {
                 icon: Icons.more;
+                label: "Opciones de " + root.item.name;
                 clicked => { menu.show(); }
             }
         }
@@ -211,6 +229,75 @@ component PlaylistRow inherits Rectangle {
                 }
             }
         }
+    }
+}
+
+// Botón pequeño de texto (minutos del temporizador).
+component Chip inherits Rectangle {
+    in property <string> text;
+    callback clicked;
+
+    height: 30px;
+    min-width: 44px;
+    border-radius: 15px;
+    background: touch.pressed ? #ffffff26 : touch.has-hover ? #ffffff1f : #ffffff12;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+
+    Text {
+        text: root.text;
+        color: Palette.text;
+        font-size: 13px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Una canción de la cola.
+component QueueRow inherits Rectangle {
+    in property <int> number;
+    in property <string> title;
+    in property <bool> current;
+    callback clicked;
+
+    height: 40px;
+    border-radius: 8px;
+    background: root.current ? #ff3b3b26 : touch.has-hover ? #ffffff0d : transparent;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-action-default => { root.clicked(); }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        Text {
+            width: 28px;
+            text: root.current ? "▶" : root.number;
+            color: root.current ? Palette.error : Palette.muted;
+            font-size: 12px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.title;
+            color: root.current ? Palette.error : Palette.text;
+            font-weight: root.current ? 600 : 400;
+            overflow: elide;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
     }
 }
 
@@ -290,6 +377,17 @@ export component AppWindow inherits Window {
     in property <string> now-title;
     in property <string> now-list;
     in property <bool> now-paused;
+    in property <image> now-cover;
+    in property <bool> now-has-cover;
+    // Las cambia el usuario (deslizador, casilla) o el programa al leer el motor.
+    in-out property <float> now-volume: 100;
+    in-out property <bool> normalize: true;
+    // Minutos que faltan para que el temporizador detenga la música (0: sin temporizador).
+    in property <int> sleep-min;
+
+    in property <[QueueItem]> queue;
+    in property <bool> queue-open;
+    in-out property <length> queue-scroll;
 
     in-out property <bool> uninstall-open;
     in property <string> uninstall-command;
@@ -310,6 +408,12 @@ export component AppWindow inherits Window {
     callback purge();
     callback show-uninstall();
     callback copy-text(string) -> bool;
+    callback open-queue();
+    callback close-queue();
+    callback jump(int);
+    callback set-volume(float);
+    callback set-normalize(bool);
+    callback set-sleep(int);
 
     VerticalLayout {
         // Encabezado: título + campo para pegar el enlace
@@ -344,6 +448,7 @@ export component AppWindow inherits Window {
                 }
                 IconButton {
                     icon: Icons.more;
+                    label: "Menú";
                     size: 30px;
                     clicked => { app-menu.show(); }
                 }
@@ -450,31 +555,54 @@ export component AppWindow inherits Window {
             background: Palette.surface;
 
             HorizontalLayout {
-                padding-left: 16px;
-                padding-right: 10px;
-                spacing: 4px;
+                padding-left: 12px;
+                padding-right: 8px;
+                spacing: 2px;
 
-                VerticalLayout {
-                    alignment: center;
-                    spacing: 2px;
+                // Portada y título: abren la cola.
+                Rectangle {
                     horizontal-stretch: 1;
-                    Text {
-                        text: root.now-title;
-                        color: Palette.text;
-                        font-weight: 600;
-                        overflow: elide;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        VerticalLayout {
+                            alignment: center;
+                            Cover {
+                                size: 44px;
+                                source: root.now-cover;
+                                has-image: root.now-has-cover;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 2px;
+                            horizontal-stretch: 1;
+                            Text {
+                                text: root.now-title;
+                                color: Palette.text;
+                                font-weight: 600;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: root.now-list + (root.sleep-min > 0 ? " · se apaga en " + root.sleep-min + " min" : "");
+                                color: Palette.muted;
+                                font-size: 12px;
+                                overflow: elide;
+                            }
+                        }
                     }
-                    Text {
-                        text: root.now-list;
-                        color: Palette.muted;
-                        font-size: 12px;
-                        overflow: elide;
+                    now-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.open-queue(); }
                     }
+                    accessible-role: button;
+                    accessible-label: "Ver cola";
+                    accessible-action-default => { root.open-queue(); }
                 }
                 VerticalLayout {
                     alignment: center;
                     IconButton {
                         icon: Icons.prev;
+                        label: "Anterior";
                         clicked => { root.prev(); }
                     }
                 }
@@ -482,6 +610,7 @@ export component AppWindow inherits Window {
                     alignment: center;
                     IconButton {
                         icon: root.now-paused ? Icons.play : Icons.pause;
+                        label: root.now-paused ? "Reanudar" : "Pausa";
                         accent: true;
                         size: 42px;
                         icon-size: 24px;
@@ -492,6 +621,7 @@ export component AppWindow inherits Window {
                     alignment: center;
                     IconButton {
                         icon: Icons.next;
+                        label: "Siguiente";
                         clicked => { root.next(); }
                     }
                 }
@@ -499,12 +629,208 @@ export component AppWindow inherits Window {
                     alignment: center;
                     IconButton {
                         icon: Icons.stop;
+                        label: "Detener";
                         clicked => { root.stop(); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: Icons.more;
+                        label: "Opciones de reproducción";
+                        clicked => { bar-menu.show(); }
+                    }
+                }
+            }
+
+            // Opciones de reproducción. Solo se cierra al hacer clic fuera: así se puede mover el volumen.
+            bar-menu := PopupWindow {
+                close-policy: PopupClosePolicy.close-on-click-outside;
+                x: parent.width - self.width - 8px;
+                y: -self.height - 6px;
+                width: 270px;
+
+                Rectangle {
+                    background: Palette.popup;
+                    border-radius: 10px;
+                    border-width: 1px;
+                    border-color: #ffffff1a;
+                    drop-shadow-blur: 16px;
+                    drop-shadow-color: #00000099;
+
+                    VerticalLayout {
+                        padding: 8px;
+                        spacing: 6px;
+
+                        MenuItem {
+                            text: "Ver cola";
+                            clicked => {
+                                bar-menu.close();
+                                root.open-queue();
+                            }
+                        }
+                        Rectangle { height: 1px; background: #ffffff14; }
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 6px;
+                            spacing: 8px;
+                            Path {
+                                width: 18px;
+                                height: 18px;
+                                y: (parent.height - self.height) / 2;
+                                viewbox-width: 24;
+                                viewbox-height: 24;
+                                commands: Icons.volume;
+                                fill: Palette.muted;
+                            }
+                            volume-slider := Slider {
+                                minimum: 0;
+                                maximum: 100;
+                                value <=> root.now-volume;
+                                released(v) => { root.set-volume(v); }
+                                accessible-label: "Volumen";
+                            }
+                            Text {
+                                width: 28px;
+                                text: Math.round(root.now-volume);
+                                color: Palette.muted;
+                                font-size: 12px;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                        }
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            normalize-box := CheckBox {
+                                text: "Igualar volumen";
+                                checked <=> root.normalize;
+                                toggled => { root.set-normalize(self.checked); }
+                            }
+                        }
+                        Rectangle { height: 1px; background: #ffffff14; }
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            Text {
+                            text: root.sleep-min > 0 ? "Se apaga en " + root.sleep-min + " min" : "Apagar la música en";
+                            color: root.sleep-min > 0 ? Palette.error : Palette.muted;
+                            font-size: 12px;
+                            }
+                        }
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            spacing: 6px;
+                            alignment: start;
+                            // Sin `for`: el backend de pruebas ubica mal los elementos repetidos dentro de un
+                            // PopupWindow, y así los tests de clics pueden pulsarlos.
+                            Chip {
+                                text: "15 min";
+                                clicked => {
+                                    bar-menu.close();
+                                    root.set-sleep(15);
+                                }
+                            }
+                            Chip {
+                                text: "30 min";
+                                clicked => {
+                                    bar-menu.close();
+                                    root.set-sleep(30);
+                                }
+                            }
+                            Chip {
+                                text: "60 min";
+                                clicked => {
+                                    bar-menu.close();
+                                    root.set-sleep(60);
+                                }
+                            }
+                            Chip {
+                                text: "90 min";
+                                clicked => {
+                                    bar-menu.close();
+                                    root.set-sleep(90);
+                                }
+                            }
+                        }
+                        // Siempre creado (oculto sin temporizador) por la misma razón que los minutos.
+                        MenuItem {
+                            visible: root.sleep-min > 0;
+                            height: self.visible ? 34px : 0px;
+                            text: "Quitar temporizador";
+                            danger: true;
+                            clicked => {
+                                bar-menu.close();
+                                root.set-sleep(0);
+                            }
+                        }
                     }
                 }
             }
         }
     }
+    // Cola de canciones: un clic salta a esa canción.
+    if root.queue-open: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        background: #000000b3;
+
+        TouchArea {
+            clicked => { root.close-queue(); }
+        }
+
+        Rectangle {
+            x: 16px;
+            y: 16px;
+            width: root.width - 32px;
+            height: root.height - 32px;
+            background: Palette.surface;
+            border-radius: 14px;
+            border-width: 1px;
+            border-color: #ffffff1a;
+
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+
+                HorizontalLayout {
+                    padding-left: 6px;
+                    Text {
+                        text: root.queue.length > 0 ? "Cola · " + root.queue.length + " canciones" : "Cola";
+                        font-size: 17px;
+                        font-weight: 700;
+                        color: Palette.text;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    IconButton {
+                        icon: Icons.close;
+                        label: "Cerrar cola";
+                        clicked => { root.close-queue(); }
+                    }
+                }
+                if root.queue.length == 0: Text {
+                    text: "Cargando…";
+                    color: Palette.muted;
+                    horizontal-alignment: center;
+                    vertical-stretch: 1;
+                }
+                if root.queue.length > 0: ListView {
+                    vertical-stretch: 1;
+                    content-y <=> root.queue-scroll;
+                    for item[i] in root.queue: QueueRow {
+                        number: i + 1;
+                        title: item.title;
+                        current: item.current;
+                        clicked => { root.jump(i); }
+                    }
+                }
+            }
+        }
+    }
+
     // Panel para desinstalar: comandos para copiar y pegar en una terminal.
     if root.uninstall-open: Rectangle {
         x: 0;

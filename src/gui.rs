@@ -6,13 +6,16 @@
 slint::include_modules!();
 
 use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use ytm_lite::store::{self, Playlist};
-use ytm_lite::{cleanup, doctor, instance, log};
+use ytm_lite::{cleanup, doctor, instance, log, queue, settings};
 
 /// Nombre del .desktop de la ventana: KDE lo usa como icono del reproductor en el widget.
 const DESKTOP_ID: &str = "ytm-lite-gui";
@@ -136,20 +139,86 @@ fn find(id: &str) -> Option<Playlist> {
     store::load().into_iter().find(|p| p.id == id)
 }
 
+/// La cola está abierta en la ventana: solo entonces se lee entera en cada consulta.
+static QUEUE_OPEN: AtomicBool = AtomicBool::new(false);
+
 /// Estado del motor, consultado cada segundo en un hilo aparte.
 struct NowPlaying {
     list_id: String,
     title: String,
     paused: bool,
+    volume: Option<f64>,
+    /// Minutos que faltan para que el temporizador detenga la música (0: sin temporizador).
+    sleep_min: i32,
+    /// Portada de la canción que suena, ya descargada.
+    cover: Option<PathBuf>,
+    /// La cola entera, solo si está abierta en la ventana.
+    queue: Option<Vec<queue::Entry>>,
 }
 
-async fn query(paths: &instance::Paths) -> Option<NowPlaying> {
+/// Portadas de las canciones: `~/.cache/ytm-lite/thumbs/<id>.jpg`, como mucho [`MAX_THUMBS`].
+const MAX_THUMBS: usize = 30;
+
+/// Descarga (si hace falta) la miniatura del video. `failed` evita reintentar cada segundo.
+async fn thumbnail(id: &str, failed: &mut HashSet<String>) -> Option<PathBuf> {
+    let dir = store::cache_dir().join("thumbs");
+    let file = dir.join(format!("{id}.jpg"));
+    if file.exists() {
+        return Some(file);
+    }
+    if failed.contains(id) {
+        return None;
+    }
+    let _ = std::fs::create_dir_all(&dir);
+    let tmp = file.with_extension("part");
+    // mqdefault: 320x180 sin franjas negras (la misma que usa el widget de KDE).
+    let url = format!("https://i.ytimg.com/vi/{id}/mqdefault.jpg");
+    let ok = tokio::process::Command::new("curl")
+        .args(["-sfL", "-m", "15", "-o"])
+        .arg(&tmp)
+        .arg(url)
+        .stdin(Stdio::null())
+        .status()
+        .await
+        .is_ok_and(|s| s.success());
+    if !ok || std::fs::rename(&tmp, &file).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        failed.insert(id.to_owned());
+        return None;
+    }
+    prune_thumbnails(&dir);
+    Some(file)
+}
+
+/// Deja solo las [`MAX_THUMBS`] miniaturas más recientes.
+fn prune_thumbnails(dir: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let mut files: Vec<(std::time::SystemTime, PathBuf)> =
+        entries.flatten().filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).collect();
+    files.sort_by_key(|f| std::cmp::Reverse(f.0));
+    for (_, path) in files.into_iter().skip(MAX_THUMBS) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+async fn query(paths: &instance::Paths, failed: &mut HashSet<String>) -> Option<NowPlaying> {
     let running = instance::running(paths)?;
     let mpv = instance::connect(paths).await?;
     let title = mpv.get("media-title").await.ok();
     let paused = mpv.get("pause").await.ok().and_then(|v| v.as_bool()).unwrap_or(false);
+    let list_id = store::list_id(&running.url).unwrap_or_default();
+    let cover = match queue::current_video_id(&mpv).await {
+        Some(id) => thumbnail(&id, failed).await,
+        None => None,
+    };
+    let queue = if QUEUE_OPEN.load(Ordering::Relaxed) {
+        let titles = find(&list_id).map(|p| p.titles).unwrap_or_default();
+        queue::read(&mpv, &titles).await.ok()
+    } else {
+        None
+    };
     Some(NowPlaying {
-        list_id: store::list_id(&running.url).unwrap_or_default(),
+        list_id,
         title: title
             .as_ref()
             .and_then(|t| t.as_str())
@@ -157,12 +226,27 @@ async fn query(paths: &instance::Paths) -> Option<NowPlaying> {
             .unwrap_or("Cargando…")
             .to_owned(),
         paused,
+        volume: mpv.get("volume").await.ok().and_then(|v| v.as_f64()),
+        sleep_min: queue::sleep_remaining(&mpv).await.map_or(0, |s| s.div_ceil(60) as i32),
+        cover,
+        queue,
     })
 }
 
 thread_local! {
     /// Última modificación vista de playlists.json (el motor lo reescribe al releer las listas).
-    static STORE_MTIME: std::cell::Cell<Option<std::time::SystemTime>> = const { std::cell::Cell::new(None) };
+    static STORE_MTIME: Cell<Option<std::time::SystemTime>> = const { Cell::new(None) };
+    /// Lo último que se mostró, para no rehacerlo cada segundo.
+    static SHOWN: RefCell<Shown> = RefCell::new(Shown::default());
+}
+
+#[derive(Default)]
+struct Shown {
+    cover: Option<PathBuf>,
+    /// Volumen que informó el motor la última vez: solo se toca el deslizador si cambia, así no
+    /// salta mientras el usuario lo mueve.
+    volume: Option<f64>,
+    queue: Option<Vec<queue::Entry>>,
 }
 
 fn store_changed() -> bool {
@@ -170,12 +254,51 @@ fn store_changed() -> bool {
     STORE_MTIME.with(|seen| seen.replace(mtime) != mtime)
 }
 
+/// Altura de una fila de la cola (`QueueRow` en app.slint).
+const QUEUE_ROW: f32 = 40.0;
+
 fn apply(ui: &AppWindow, now: Option<NowPlaying>) {
     ui.set_now_active(now.is_some());
     let id = now.as_ref().map(|n| n.list_id.clone()).unwrap_or_default();
-    if let Some(n) = now {
-        ui.set_now_title(n.title.into());
-        ui.set_now_paused(n.paused);
+    match now {
+        Some(n) => {
+            ui.set_now_title(n.title.into());
+            ui.set_now_paused(n.paused);
+            ui.set_sleep_min(n.sleep_min);
+            SHOWN.with_borrow_mut(|shown| {
+                if shown.cover != n.cover {
+                    let image = n.cover.as_ref().and_then(|p| Image::load_from_path(p).ok());
+                    ui.set_now_has_cover(image.is_some());
+                    ui.set_now_cover(image.unwrap_or_default());
+                    shown.cover = n.cover;
+                }
+                if shown.volume != n.volume {
+                    if let Some(v) = n.volume {
+                        ui.set_now_volume(v as f32);
+                    }
+                    shown.volume = n.volume;
+                }
+                if let Some(q) = n.queue
+                    && shown.queue.as_ref() != Some(&q)
+                {
+                    // Al abrir la cola se lleva la vista a la canción que suena.
+                    if shown.queue.is_none()
+                        && let Some(current) = q.iter().position(|e| e.current)
+                    {
+                        ui.set_queue_scroll(-(current.saturating_sub(2) as f32 * QUEUE_ROW));
+                    }
+                    let items: Vec<QueueItem> =
+                        q.iter().map(|e| QueueItem { title: e.title.as_str().into(), current: e.current }).collect();
+                    ui.set_queue(ModelRc::new(VecModel::from(items)));
+                    shown.queue = Some(q);
+                }
+            });
+        }
+        None => {
+            if ui.get_queue_open() {
+                close_queue(ui);
+            }
+        }
     }
     let changed = store_changed();
     if ui.get_now_id().as_str() != id || changed {
@@ -186,6 +309,20 @@ fn apply(ui: &AppWindow, now: Option<NowPlaying>) {
     }
 }
 
+fn open_queue(ui: &AppWindow) {
+    SHOWN.with_borrow_mut(|shown| shown.queue = None);
+    ui.set_queue(ModelRc::default());
+    ui.set_queue_open(true);
+    QUEUE_OPEN.store(true, Ordering::Relaxed);
+}
+
+fn close_queue(ui: &AppWindow) {
+    QUEUE_OPEN.store(false, Ordering::Relaxed);
+    ui.set_queue_open(false);
+    ui.set_queue(ModelRc::default());
+    SHOWN.with_borrow_mut(|shown| shown.queue = None);
+}
+
 fn watch_engine(ui: &AppWindow) {
     let weak = ui.as_weak();
     std::thread::spawn(move || {
@@ -193,8 +330,9 @@ fn watch_engine(ui: &AppWindow) {
         let Ok(runtime) = runtime else { return };
         let paths = instance::paths();
         runtime.block_on(async move {
+            let mut failed = HashSet::new();
             loop {
-                let now = query(&paths).await;
+                let now = query(&paths, &mut failed).await;
                 let weak = weak.clone();
                 let sent = slint::invoke_from_event_loop(move || {
                     if let Some(ui) = weak.upgrade() {
@@ -421,6 +559,31 @@ fn main() -> Result<(), slint::PlatformError> {
     });
 
     ui.on_copy_text(|text| copy_to_clipboard(&text));
+
+    ui.set_normalize(settings::load().normalize);
+    ui.on_open_queue({
+        let weak = ui.as_weak();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                open_queue(&ui);
+            }
+        }
+    });
+    ui.on_close_queue({
+        let weak = ui.as_weak();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                close_queue(&ui);
+            }
+        }
+    });
+    ui.on_jump(|index| run_engine(["jump".to_owned(), (index + 1).to_string()]));
+    ui.on_set_volume(|volume| run_engine(["volume".to_owned(), volume.round().to_string()]));
+    ui.on_set_normalize(|on| run_engine(["normalize", if on { "on" } else { "off" }]));
+    ui.on_set_sleep(|minutes| {
+        let arg = if minutes > 0 { minutes.to_string() } else { "off".into() };
+        run_engine(["sleep".to_owned(), arg]);
+    });
 
     ui.on_prev(|| run_engine(["prev"]));
     ui.on_next(|| run_engine(["next"]));
