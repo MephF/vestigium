@@ -1,4 +1,4 @@
-import { LineEdit, Button, ListView, Slider, CheckBox } from "std-widgets.slint";
+import { LineEdit, Button, ListView } from "std-widgets.slint";
 
 export struct PlaylistItem {
     id: string,
@@ -101,6 +101,169 @@ component MenuItem inherits Rectangle {
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+    }
+}
+
+// Los controles de Fluent usan su azul y no se puede cambiar: estos usan el rojo de la app.
+
+// Botón de texto principal (Añadir).
+component AccentButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback clicked;
+
+    height: 32px;
+    min-width: label.preferred-width + 28px;
+    border-radius: 4px;
+    background: !root.enabled ? #ffffff14
+        : touch.pressed ? Palette.accent-pressed : touch.has-hover ? Palette.accent-hover : Palette.accent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    label := Text {
+        text: root.text;
+        color: root.enabled ? Palette.text : #ffffff5c;
+        font-size: 14px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Deslizador de 0 a `maximum`. `released` se llama al soltarlo (y con la rueda del ratón).
+component AccentSlider inherits Rectangle {
+    in-out property <float> value;
+    in property <float> maximum: 100;
+    in property <float> step: 5;
+    in property <string> label;
+    callback released(float);
+
+    height: 24px;
+    min-width: 100px;
+    horizontal-stretch: 1;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: Math.round(root.value);
+    accessible-value-minimum: 0;
+    accessible-value-maximum: root.maximum;
+    accessible-value-step: root.step;
+    accessible-action-increment => { root.nudge(root.step); }
+    accessible-action-decrement => { root.nudge(-root.step); }
+
+    function nudge(delta: float) {
+        root.value = max(0, min(root.maximum, root.value + delta));
+        root.released(root.value);
+    }
+    function set-from(x: length) {
+        root.value = Math.round(max(0, min(root.maximum, (x - 7px) / (root.width - 14px) * root.maximum)));
+    }
+
+    track := Rectangle {
+        x: 7px;
+        y: (parent.height - self.height) / 2;
+        width: parent.width - 14px;
+        height: 4px;
+        border-radius: 2px;
+        background: #ffffff26;
+    }
+    Rectangle {
+        x: track.x;
+        y: track.y;
+        width: track.width * root.value / root.maximum;
+        height: track.height;
+        border-radius: 2px;
+        background: Palette.accent;
+    }
+    Rectangle {
+        x: track.x + track.width * root.value / root.maximum - self.width / 2;
+        y: (parent.height - self.height) / 2;
+        width: touch.pressed ? 16px : 14px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: touch.pressed ? Palette.accent-pressed : touch.has-hover ? Palette.accent-hover : Palette.accent;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                root.set-from(self.mouse-x);
+            } else if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
+                root.released(root.value);
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.set-from(self.mouse-x);
+            }
+        }
+        scroll-event(e) => {
+            if e.delta-y == 0 {
+                return reject;
+            }
+            root.nudge(e.delta-y > 0 ? root.step : -root.step);
+            accept
+        }
+    }
+}
+
+// Casilla de verificación con su texto; todo el renglón es clicable.
+component AccentCheckBox inherits Rectangle {
+    in property <string> text;
+    in-out property <bool> checked;
+    callback toggled;
+
+    height: 30px;
+    accessible-role: checkbox;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.flip(); }
+
+    function flip() {
+        root.checked = !root.checked;
+        root.toggled();
+    }
+
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+        Rectangle {
+            width: 18px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            background: !root.checked ? transparent : touch.has-hover ? Palette.accent-hover : Palette.accent;
+            border-width: root.checked ? 0px : 1.5px;
+            border-color: touch.has-hover ? #ffffffb0 : #ffffff80;
+            Path {
+                visible: root.checked;
+                width: 12px;
+                height: 12px;
+                viewbox-width: 12;
+                viewbox-height: 12;
+                commands: "M 2 6.5 L 5 9.5 L 10.5 3";
+                stroke: Palette.text;
+                stroke-width: 1.8px;
+            }
+        }
+        Text {
+            text: root.text;
+            color: Palette.text;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.flip(); }
     }
 }
 
@@ -456,15 +619,31 @@ export component AppWindow inherits Window {
 
             HorizontalLayout {
                 spacing: 8px;
-                LineEdit {
-                    placeholder-text: "Pega aquí el enlace de una lista…";
-                    text <=> root.url-text;
-                    enabled: !root.busy;
-                    accepted(text) => { root.add(text); }
+                // El LineEdit de Fluent (con su menú de clic derecho), con la línea de foco en
+                // rojo en vez de azul: se dibuja encima con la misma forma.
+                Rectangle {
+                    horizontal-stretch: 1;
+                    min-height: url-edit.min-height;
+                    url-edit := LineEdit {
+                        width: 100%;
+                        height: 100%;
+                        placeholder-text: "Pega aquí el enlace de una lista…";
+                        text <=> root.url-text;
+                        enabled: !root.busy;
+                        accepted(text) => { root.add(text); }
+                    }
+                    Rectangle {
+                        visible: url-edit.has-focus;
+                        x: 4px;
+                        y: parent.height - self.height;
+                        width: parent.width - 8px;
+                        height: 2px;
+                        border-radius: 1px;
+                        background: Palette.accent;
+                    }
                 }
-                Button {
+                AccentButton {
                     text: root.busy ? "Buscando…" : "Añadir";
-                    primary: true;
                     enabled: !root.busy && root.url-text != "";
                     clicked => { root.add(root.url-text); }
                 }
@@ -683,12 +862,10 @@ export component AppWindow inherits Window {
                                 commands: Icons.volume;
                                 fill: Palette.muted;
                             }
-                            volume-slider := Slider {
-                                minimum: 0;
-                                maximum: 100;
+                            AccentSlider {
+                                label: "Volumen";
                                 value <=> root.now-volume;
                                 released(v) => { root.set-volume(v); }
-                                accessible-label: "Volumen";
                             }
                             Text {
                                 width: 28px;
@@ -701,7 +878,7 @@ export component AppWindow inherits Window {
                         }
                         HorizontalLayout {
                             padding-left: 10px;
-                            normalize-box := CheckBox {
+                            AccentCheckBox {
                                 text: "Igualar volumen";
                                 checked <=> root.normalize;
                                 toggled => { root.set-normalize(self.checked); }

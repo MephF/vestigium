@@ -674,6 +674,7 @@ mod tests {
         record!(on_jump, "jump", index);
         record!(on_set_sleep, "sleep", minutes);
         record!(on_set_normalize, "normalize", on);
+        record!(on_set_volume, "volume", volume);
         // Como en main(): abrir y cerrar paneles cambia lo que se ve.
         {
             let (calls, weak) = (calls.clone(), ui.as_weak());
@@ -748,7 +749,9 @@ mod tests {
         click(&ui, "Eliminar").await;
         expect(&calls, "menú ⋮ → imagen y eliminar", &["change-image PL2", "remove PL1"]);
 
-        // Añadir una lista.
+        // Añadir una lista: sin enlace el botón no hace nada.
+        click(&ui, "Añadir").await;
+        expect(&calls, "Añadir sin enlace", &[]);
         ui.set_url_text("https://music.youtube.com/playlist?list=PLX".into());
         click(&ui, "Añadir").await;
         expect(&calls, "Añadir", &["add https://music.youtube.com/playlist?list=PLX"]);
@@ -781,6 +784,14 @@ mod tests {
         assert!(!ui.get_normalize());
         click(&ui, "Quitar temporizador").await;
         expect(&calls, "quitar temporizador", &["sleep 0"]);
+        // Un clic en medio del deslizador pone el volumen a la mitad.
+        click(&ui, "Opciones de reproducción").await;
+        ui.set_now_volume(80.0);
+        click(&ui, "Volumen").await;
+        expect(&calls, "deslizador de volumen", &["volume 50"]);
+        assert_eq!(ui.get_now_volume(), 50.0);
+        click(&ui, "Igualar volumen").await;
+        expect(&calls, "marcar igualar volumen", &["normalize true"]);
         click(&ui, "Opciones de reproducción").await;
         click(&ui, "Ver cola").await;
         expect(&calls, "menú → Ver cola", &["open-queue"]);
