@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -19,6 +20,9 @@ pub struct Playlist {
     /// IDs de los videos de la lista. Con esto el motor arma la cola sin preguntar a YouTube.
     #[serde(default)]
     pub entries: Vec<String>,
+    /// Título de cada video (por ID), para mostrar la cola en la ventana.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub titles: HashMap<String, String>,
 }
 
 impl Playlist {
@@ -97,6 +101,7 @@ pub struct Info {
     pub count: Option<u32>,
     pub thumbnail: Option<String>,
     pub entries: Vec<String>,
+    pub titles: HashMap<String, String>,
 }
 
 /// Pregunta a yt-dlp el nombre, número de canciones y portada de la lista.
@@ -125,6 +130,11 @@ pub fn fetch_info(url: &str) -> Result<Info, String> {
         count,
         thumbnail,
         entries: entries.into_iter().flatten().filter_map(|e| e["id"].as_str().map(str::to_owned)).collect(),
+        titles: entries
+            .into_iter()
+            .flatten()
+            .filter_map(|e| Some((e["id"].as_str()?.to_owned(), e["title"].as_str()?.to_owned())))
+            .collect(),
     })
 }
 
@@ -177,8 +187,15 @@ pub fn add(url: &str, name: Option<String>) -> Result<Playlist, String> {
     if let Some(thumb) = &info.thumbnail {
         download(thumb, &cover_path(&id));
     }
-    let playlist =
-        Playlist { id, url, name: name.unwrap_or(info.title), count: info.count, icon: None, entries: info.entries };
+    let playlist = Playlist {
+        id,
+        url,
+        name: name.unwrap_or(info.title),
+        count: info.count,
+        icon: None,
+        entries: info.entries,
+        titles: info.titles,
+    };
 
     // Se vuelve a leer por si cambió mientras se consultaba a YouTube.
     let mut all = load();
@@ -200,6 +217,7 @@ pub fn refresh(id: &str) -> Result<Playlist, String> {
     update(id, |p| {
         if !info.entries.is_empty() {
             p.entries = info.entries;
+            p.titles = info.titles;
             p.count = info.count;
         }
         updated = Some(p.clone());
