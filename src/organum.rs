@@ -1,3 +1,5 @@
+//! *Organum*: el instrumento. Habla con mpv, que es quien toca la música.
+//!
 //! Cliente mínimo del IPC JSON de mpv (`--input-ipc-server`).
 //!
 //! Cada línea que se envía es `{"command": [...], "request_id": N}`; mpv responde con el mismo

@@ -1,3 +1,5 @@
+//! *Facies*: el rostro. La ventana, lo que ves de Vestigium.
+//!
 //! ytm-lite-gui: ventana para guardar listas (pegando el enlace) y reproducirlas.
 //!
 //! La reproducción la hace el motor `ytm-lite` en un proceso aparte, así que la música
@@ -15,8 +17,8 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use ytm_lite::store::{self, Playlist};
-use ytm_lite::{cleanup, doctor, instance, log, queue, settings};
+use ytm_lite::tabularium::{self, Playlist};
+use ytm_lite::{annales, arbitrium, custos, lustratio, medicus, ordo};
 
 /// Nombre del .desktop de la ventana: KDE lo usa como icono del reproductor en el widget.
 const DESKTOP_ID: &str = "ytm-lite-gui";
@@ -42,7 +44,7 @@ fn run_engine<S: AsRef<OsStr>>(args: impl IntoIterator<Item = S>) {
     match cmd.spawn() {
         // Se recoge en un hilo para no dejar procesos zombi mientras la ventana sigue abierta.
         Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
-        Err(e) => log::error(&format!("no se pudo lanzar ytm-lite: {e}")),
+        Err(e) => annales::error(&format!("no se pudo lanzar ytm-lite: {e}")),
     }
 }
 
@@ -132,12 +134,12 @@ fn to_item(p: &Playlist, playing_id: &str) -> PlaylistItem {
 
 fn refresh(ui: &AppWindow) {
     let playing = ui.get_now_id();
-    let items: Vec<PlaylistItem> = store::load().iter().map(|p| to_item(p, &playing)).collect();
+    let items: Vec<PlaylistItem> = tabularium::load().iter().map(|p| to_item(p, &playing)).collect();
     ui.set_playlists(ModelRc::new(VecModel::from(items)));
 }
 
 fn find(id: &str) -> Option<Playlist> {
-    store::load().into_iter().find(|p| p.id == id)
+    tabularium::load().into_iter().find(|p| p.id == id)
 }
 
 /// La cola está abierta en la ventana: solo entonces se lee entera en cada consulta.
@@ -149,7 +151,7 @@ type TitleCache = Option<(String, Option<std::time::SystemTime>, Arc<HashMap<Str
 static TITLES: Mutex<TitleCache> = Mutex::new(None);
 
 fn titles(list_id: &str) -> Arc<HashMap<String, String>> {
-    let modified = std::fs::metadata(store::config_file()).and_then(|m| m.modified()).ok();
+    let modified = std::fs::metadata(tabularium::config_file()).and_then(|m| m.modified()).ok();
     let mut cache = TITLES.lock().unwrap();
     match &*cache {
         Some((id, at, titles)) if id == list_id && *at == modified && modified.is_some() => titles.clone(),
@@ -172,7 +174,7 @@ struct NowPlaying {
     /// Portada de la canción que suena, ya descargada.
     cover: Option<PathBuf>,
     /// La cola entera, solo si está abierta en la ventana.
-    queue: Option<Vec<queue::Entry>>,
+    queue: Option<Vec<ordo::Entry>>,
 }
 
 /// Portadas de las canciones: `~/.cache/ytm-lite/thumbs/<id>.jpg`, como mucho [`MAX_THUMBS`].
@@ -180,7 +182,7 @@ const MAX_THUMBS: usize = 30;
 
 /// Descarga (si hace falta) la miniatura del video. `failed` evita reintentar cada segundo.
 async fn thumbnail(id: &str, failed: &mut HashSet<String>) -> Option<PathBuf> {
-    let dir = store::cache_dir().join("thumbs");
+    let dir = tabularium::cache_dir().join("thumbs");
     let file = dir.join(format!("{id}.jpg"));
     if file.exists() {
         return Some(file);
@@ -220,17 +222,17 @@ fn prune_thumbnails(dir: &std::path::Path) {
     }
 }
 
-async fn query(paths: &instance::Paths, failed: &mut HashSet<String>) -> Option<NowPlaying> {
-    let running = instance::running(paths)?;
-    let mpv = instance::connect(paths).await?;
+async fn query(paths: &custos::Paths, failed: &mut HashSet<String>) -> Option<NowPlaying> {
+    let running = custos::running(paths)?;
+    let mpv = custos::connect(paths).await?;
     let title = mpv.get("media-title").await.ok();
     let paused = mpv.get("pause").await.ok().and_then(|v| v.as_bool()).unwrap_or(false);
-    let list_id = store::list_id(&running.url).unwrap_or_default();
-    let cover = match queue::current_video_id(&mpv).await {
+    let list_id = tabularium::list_id(&running.url).unwrap_or_default();
+    let cover = match ordo::current_video_id(&mpv).await {
         Some(id) => thumbnail(&id, failed).await,
         None => None,
     };
-    let queue = if QUEUE_OPEN.load(Ordering::Relaxed) { queue::read(&mpv, &titles(&list_id)).await.ok() } else { None };
+    let queue = if QUEUE_OPEN.load(Ordering::Relaxed) { ordo::read(&mpv, &titles(&list_id)).await.ok() } else { None };
     Some(NowPlaying {
         list_id,
         title: title
@@ -241,7 +243,7 @@ async fn query(paths: &instance::Paths, failed: &mut HashSet<String>) -> Option<
             .to_owned(),
         paused,
         volume: mpv.get("volume").await.ok().and_then(|v| v.as_f64()),
-        sleep_min: queue::sleep_remaining(&mpv).await.map_or(0, |s| s.div_ceil(60) as i32),
+        sleep_min: ordo::sleep_remaining(&mpv).await.map_or(0, |s| s.div_ceil(60) as i32),
         cover,
         queue,
     })
@@ -260,11 +262,11 @@ struct Shown {
     /// Volumen que informó el motor la última vez: solo se toca el deslizador si cambia, así no
     /// salta mientras el usuario lo mueve.
     volume: Option<f64>,
-    queue: Option<Vec<queue::Entry>>,
+    queue: Option<Vec<ordo::Entry>>,
 }
 
 fn store_changed() -> bool {
-    let mtime = std::fs::metadata(store::config_file()).and_then(|m| m.modified()).ok();
+    let mtime = std::fs::metadata(tabularium::config_file()).and_then(|m| m.modified()).ok();
     STORE_MTIME.with(|seen| seen.replace(mtime) != mtime)
 }
 
@@ -343,7 +345,7 @@ fn watch_engine(ui: &AppWindow) {
     std::thread::spawn(move || {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
         let Ok(runtime) = runtime else { return };
-        let paths = instance::paths();
+        let paths = custos::paths();
         runtime.block_on(async move {
             let mut failed = HashSet::new();
             loop {
@@ -364,7 +366,7 @@ fn watch_engine(ui: &AppWindow) {
 }
 
 fn main() -> Result<(), slint::PlatformError> {
-    log::install_panic_hook();
+    annales::install_panic_hook();
     let ui = AppWindow::new()?;
     // Igual que el nombre del .desktop: así KDE muestra el icono de la app en la ventana y la barra.
     slint::set_xdg_app_id(DESKTOP_ID)?;
@@ -375,7 +377,7 @@ fn main() -> Result<(), slint::PlatformError> {
     run_engine(["warm"]);
     // Un yt-dlp viejo es la causa más común de que nada suene: se avisa al abrir. No pisa un
     // mensaje que haya aparecido mientras tanto (p. ej. al añadir una lista).
-    background(&ui, doctor::ytdlp_warning, |ui, warning| {
+    background(&ui, medicus::ytdlp_warning, |ui, warning| {
         if let Some(warning) = warning
             && ui.get_message().is_empty()
         {
@@ -388,7 +390,7 @@ fn main() -> Result<(), slint::PlatformError> {
         move |url: SharedString| {
             let Some(ui) = weak.upgrade() else { return };
             let url = url.trim().to_owned();
-            if store::list_id(&url).is_none() {
+            if tabularium::list_id(&url).is_none() {
                 show(
                     &ui,
                     "Ese enlace no es de una lista (le falta «list=…»). Cópialo desde Compartir → Copiar enlace.",
@@ -400,7 +402,7 @@ fn main() -> Result<(), slint::PlatformError> {
             show(&ui, "Buscando la lista en YouTube…", false);
             background(
                 &ui,
-                move || store::add(&url, None),
+                move || tabularium::add(&url, None),
                 |ui, result| {
                     ui.set_busy(false);
                     match result {
@@ -432,7 +434,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 move || kdialog(&["--title", "Cambiar nombre", "--inputbox", "Nombre de la lista:", &p.name]),
                 move |ui, name| {
                     let Some(name) = name.filter(|n| !n.is_empty()) else { return };
-                    match store::update(&id, |p| p.name = name) {
+                    match tabularium::update(&id, |p| p.name = name) {
                         Ok(()) => {
                             show(ui, "", false);
                             ui.set_now_id(SharedString::new()); // fuerza a refrescar el nombre en la barra
@@ -463,11 +465,11 @@ fn main() -> Result<(), slint::PlatformError> {
                     ]) else {
                         return Ok(None);
                     };
-                    store::import_image(&id_work, file.as_ref()).map(Some)
+                    tabularium::import_image(&id_work, file.as_ref()).map(Some)
                 },
                 move |ui, result| match result {
                     Ok(None) => {}
-                    Ok(Some(path)) => match store::update(&id, |p| p.icon = Some(path)) {
+                    Ok(Some(path)) => match tabularium::update(&id, |p| p.icon = Some(path)) {
                         Ok(()) => {
                             show(ui, "", false);
                             refresh(ui);
@@ -484,8 +486,8 @@ fn main() -> Result<(), slint::PlatformError> {
         let weak = ui.as_weak();
         move |id: SharedString| {
             let Some(ui) = weak.upgrade() else { return };
-            let _ = std::fs::remove_file(store::icon_path(&id));
-            match store::update(&id, |p| p.icon = None) {
+            let _ = std::fs::remove_file(tabularium::icon_path(&id));
+            match tabularium::update(&id, |p| p.icon = None) {
                 Ok(()) => refresh(&ui),
                 Err(e) => show(&ui, &e, true),
             }
@@ -504,7 +506,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     if !confirmed {
                         return;
                     }
-                    match store::remove(&id) {
+                    match tabularium::remove(&id) {
                         Ok(p) => {
                             show(ui, &format!("Eliminada: {}", p.name), false);
                             refresh(ui);
@@ -565,17 +567,17 @@ fn main() -> Result<(), slint::PlatformError> {
         let weak = ui.as_weak();
         move || {
             let Some(ui) = weak.upgrade() else { return };
-            let install = cleanup::detect_install();
-            ui.set_uninstall_pacman(matches!(install, cleanup::Install::Pacman));
-            ui.set_uninstall_command(cleanup::uninstall_command(&install).into());
-            ui.set_uninstall_keep_command(cleanup::uninstall_keep_data_command(&install).into());
+            let install = lustratio::detect_install();
+            ui.set_uninstall_pacman(matches!(install, lustratio::Install::Pacman));
+            ui.set_uninstall_command(lustratio::uninstall_command(&install).into());
+            ui.set_uninstall_keep_command(lustratio::uninstall_keep_data_command(&install).into());
             ui.set_uninstall_open(true);
         }
     });
 
     ui.on_copy_text(|text| copy_to_clipboard(&text));
 
-    ui.set_normalize(settings::load().normalize);
+    ui.set_normalize(arbitrium::load().normalize);
     ui.on_open_queue({
         let weak = ui.as_weak();
         move || {

@@ -1,6 +1,8 @@
+//! *Custos*: el guardián. Vigila que haya una sola instancia a la vez.
+//!
 //! Una sola instancia a la vez: archivos de estado en `$XDG_RUNTIME_DIR/ytm-lite/`.
 
-use crate::mpv::Mpv;
+use crate::organum::Mpv;
 use serde_json::json;
 use std::path::PathBuf;
 use std::time::Duration;

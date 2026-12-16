@@ -1,20 +1,22 @@
+//! *Lustratio*: el rito romano de purificación. Limpia la caché y borra tus datos.
+//!
 //! Borrar la caché, borrar todos los datos y el comando para desinstalar.
 //!
 //! pacman desinstala como root y no puede (ni debe, según las normas de Arch) tocar las carpetas
 //! personales, así que el borrado de datos lo hace la propia aplicación: `ytm-lite purge`.
 
-use crate::store;
+use crate::tabularium;
 use std::path::{Path, PathBuf};
 
 /// Las carpetas con datos de ytm-lite, con lo que guarda cada una. No incluye la de estado en
 /// `$XDG_RUNTIME_DIR`: la crea cualquier comando y desaparece al apagar.
 pub fn data_dirs() -> Vec<(PathBuf, &'static str)> {
-    let config = store::config_file().parent().map(Path::to_path_buf).unwrap_or_default();
+    let config = tabularium::config_file().parent().map(Path::to_path_buf).unwrap_or_default();
     vec![
         (config, "tus listas guardadas"),
-        (store::cache_dir(), "portadas y canciones de arranque"),
-        (store::xdg_dir("XDG_DATA_HOME", ".local/share"), "imágenes personalizadas"),
-        (crate::log::path().parent().map(Path::to_path_buf).unwrap_or_default(), "registro de errores"),
+        (tabularium::cache_dir(), "portadas y canciones de arranque"),
+        (tabularium::xdg_dir("XDG_DATA_HOME", ".local/share"), "imágenes personalizadas"),
+        (crate::annales::path().parent().map(Path::to_path_buf).unwrap_or_default(), "registro de errores"),
     ]
 }
 
@@ -26,7 +28,7 @@ pub fn existing_dirs() -> Vec<(PathBuf, &'static str)> {
 /// Borra `~/.cache/ytm-lite` (portadas de YouTube y canciones de arranque). Se vuelven a generar
 /// con `ytm-lite warm`.
 pub fn clear_cache() -> Result<(), String> {
-    remove_dir(&store::cache_dir())
+    remove_dir(&tabularium::cache_dir())
 }
 
 /// Borra todas las carpetas de ytm-lite (y la de estado). Hay que detener la reproducción antes.
@@ -36,7 +38,7 @@ pub fn purge() -> Result<Vec<PathBuf>, String> {
         remove_dir(&dir)?;
         removed.push(dir);
     }
-    remove_dir(&crate::instance::runtime_dir())?;
+    remove_dir(&crate::custos::runtime_dir())?;
     Ok(removed)
 }
 
@@ -73,7 +75,7 @@ pub fn detect_install() -> Install {
         return Install::Pacman;
     }
     let bin = exe.and_then(|e| e.parent().map(Path::to_path_buf)).unwrap_or_else(|| "/usr/local/bin".into());
-    let share = store::xdg_dir("XDG_DATA_HOME", ".local/share");
+    let share = tabularium::xdg_dir("XDG_DATA_HOME", ".local/share");
     let share = share.parent().map(Path::to_path_buf).unwrap_or_default();
     Install::Manual(vec![
         bin.join("ytm-lite"),

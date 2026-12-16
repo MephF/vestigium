@@ -1,3 +1,5 @@
+//! *Praeludium*: el preludio. La canción que espera lista para que ▶ suene al instante.
+//!
 //! Canción de arranque «precalentada».
 //!
 //! Para que la primera canción suene al instante, se deja resuelta de antemano una canción
@@ -5,22 +7,22 @@
 //! por ella y la consume; después prepara otra para la próxima vez. Las URL caducan a las
 //! ~6 h, así que también se renueva al abrir la ventana.
 
-use crate::prefetch::{self, Stream};
-use crate::store;
+use crate::praecursor::{self, Stream};
+use crate::tabularium;
 use std::path::PathBuf;
 
 /// Una canción de arranque con menos validez que esto se considera caducada.
 const MIN_VALIDITY_SECS: u64 = 30 * 60;
 
 fn path(list_id: &str) -> PathBuf {
-    store::cache_dir().join("warm").join(format!("{list_id}.json"))
+    tabularium::cache_dir().join("warm").join(format!("{list_id}.json"))
 }
 
 /// La canción de arranque de la lista, si existe y sigue vigente.
 pub fn load(list_id: &str) -> Option<Stream> {
     let text = std::fs::read_to_string(path(list_id)).ok()?;
     let stream: Stream = serde_json::from_str(&text).ok()?;
-    (stream.info.expires > prefetch::now() + MIN_VALIDITY_SECS).then_some(stream)
+    (stream.info.expires > praecursor::now() + MIN_VALIDITY_SECS).then_some(stream)
 }
 
 /// Saca la canción de arranque (para no repetirla la próxima vez).
@@ -78,11 +80,11 @@ pub fn shuffle<T>(items: &mut [T]) {
 pub async fn prepare(list_id: &str, refresh: bool, exclude: Option<&str>) -> Result<(), String> {
     let id = list_id.to_owned();
     let playlist = if refresh {
-        tokio::task::spawn_blocking(move || store::refresh(&id)).await.map_err(|e| e.to_string())??
+        tokio::task::spawn_blocking(move || tabularium::refresh(&id)).await.map_err(|e| e.to_string())??
     } else {
-        let saved = store::load().into_iter().find(|p| p.id == id).ok_or("La lista ya no existe.")?;
+        let saved = tabularium::load().into_iter().find(|p| p.id == id).ok_or("La lista ya no existe.")?;
         if saved.entries.is_empty() {
-            tokio::task::spawn_blocking(move || store::refresh(&id)).await.map_err(|e| e.to_string())??
+            tokio::task::spawn_blocking(move || tabularium::refresh(&id)).await.map_err(|e| e.to_string())??
         } else {
             saved
         }
@@ -96,7 +98,7 @@ pub async fn prepare(list_id: &str, refresh: bool, exclude: Option<&str>) -> Res
     // Algunos videos pueden no estar disponibles: se prueban hasta tres.
     let mut last_error = String::from("La lista no tiene canciones.");
     for video in candidates.into_iter().take(3) {
-        match prefetch::resolve(&store::watch_url(video)).await {
+        match praecursor::resolve(&tabularium::watch_url(video)).await {
             Ok(stream) => return save(list_id, &stream),
             Err(e) => last_error = e.message,
         }

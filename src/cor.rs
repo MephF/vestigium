@@ -1,3 +1,6 @@
+//! *Cor*: el corazón. El motor que late mientras suena la música (de *cor, cordis* viene
+//! *re-cordar*: volver a pasar por el corazón).
+//!
 //! ytm-lite: reproductor ultraligero de listas de YouTube Music.
 //!
 //! mpv (+ yt-dlp) reproduce el audio; este proceso lo controla por IPC y lo publica en D-Bus
@@ -8,9 +11,11 @@ use std::process::{ExitCode, Stdio};
 use std::time::Duration;
 use tokio::process::Command;
 use tokio::signal::unix::{SignalKind, signal};
-use ytm_lite::mpris::{self, OBSERVED, PATH, Player, Root, State};
-use ytm_lite::prefetch::Stream;
-use ytm_lite::{APP, cleanup, doctor, instance, log, mpv, prefetch, queue, settings, store, warm};
+use ytm_lite::nuntius::{self, OBSERVED, PATH, Player, Root, State};
+use ytm_lite::praecursor::Stream;
+use ytm_lite::{
+    APP, annales, arbitrium, custos, lustratio, medicus, ordo, organum, praecursor, praeludium, tabularium,
+};
 
 const BUS_NAME: &str = "org.mpris.MediaPlayer2.ytm_lite";
 
@@ -103,9 +108,9 @@ fn notify(icon: &str, title: &str, body: &str) {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
-    log::install_panic_hook();
+    annales::install_panic_hook();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let paths = instance::paths();
+    let paths = custos::paths();
     // Lo que lanza la ventana (sin terminal donde ver los errores) queda en el registro.
     let logged = matches!(args.first().map(String::as_str), Some("play" | "toggle" | "warm"));
 
@@ -115,7 +120,7 @@ async fn main() -> ExitCode {
             Err(e) => Err(format!("{e}\n\n{USAGE}")),
         },
         Some("stop") => {
-            if !instance::stop(&paths).await {
+            if !custos::stop(&paths).await {
                 println!("No hay nada sonando.");
             }
             Ok(())
@@ -126,7 +131,7 @@ async fn main() -> ExitCode {
                 "next" => json!(["playlist-next"]),
                 _ => json!(["playlist-prev"]),
             };
-            match instance::connect(&paths).await {
+            match custos::connect(&paths).await {
                 Some(mpv) => mpv.command(command).await.map(drop),
                 None => Err("No hay nada sonando.".into()),
             }
@@ -134,8 +139,8 @@ async fn main() -> ExitCode {
         Some("status") => status(&paths).await,
         Some("queue") => print_queue(&paths).await,
         Some("jump") => match args.get(1).and_then(|n| n.parse::<usize>().ok()).filter(|&n| n > 0) {
-            Some(n) => match instance::connect(&paths).await {
-                Some(mpv) => queue::request_jump(&mpv, n - 1).await,
+            Some(n) => match custos::connect(&paths).await {
+                Some(mpv) => ordo::request_jump(&mpv, n - 1).await,
                 None => Err("No hay nada sonando.".into()),
             },
             None => return fail(USAGE),
@@ -149,17 +154,17 @@ async fn main() -> ExitCode {
                 [url, flag, name] if flag == "--name" => (url, Some(name.clone())),
                 _ => return fail(USAGE),
             };
-            store::add(url, name).map(|p| println!("Guardada: {} ({})", p.name, p.id))
+            tabularium::add(url, name).map(|p| println!("Guardada: {} ({})", p.name, p.id))
         }
         Some("list") => {
-            for p in store::load() {
+            for p in tabularium::load() {
                 let count = p.count.map(|c| format!(" — {c} canciones")).unwrap_or_default();
                 println!("{}  {}{count}", p.id, p.name);
             }
             Ok(())
         }
         Some("warm") => warm_all(args.get(1).cloned()).await,
-        Some("clear-cache") => match cleanup::clear_cache() {
+        Some("clear-cache") => match lustratio::clear_cache() {
             Ok(()) => {
                 println!("Caché borrada. Preparando de nuevo portadas y canciones de arranque…");
                 warm_all(None).await
@@ -176,7 +181,7 @@ async fn main() -> ExitCode {
             Ok(())
         }
         Some("remove") => match args.get(1) {
-            Some(id) => store::remove(id).map(|p| println!("Borrada: {}", p.name)),
+            Some(id) => tabularium::remove(id).map(|p| println!("Borrada: {}", p.name)),
             None => return fail(USAGE),
         },
         Some("log") => {
@@ -185,15 +190,15 @@ async fn main() -> ExitCode {
                 Some(Ok(n)) => n,
                 Some(Err(_)) => return fail(USAGE),
             };
-            let lines = log::tail(n);
+            let lines = annales::tail(n);
             if lines.is_empty() {
-                println!("Sin errores registrados ({}).", log::path().display());
+                println!("Sin errores registrados ({}).", annales::path().display());
             } else {
                 println!("{}", lines.join("\n"));
             }
             Ok(())
         }
-        Some("doctor") => return if doctor::run().await { ExitCode::SUCCESS } else { ExitCode::FAILURE },
+        Some("doctor") => return if medicus::run().await { ExitCode::SUCCESS } else { ExitCode::FAILURE },
         Some("-h" | "--help" | "help") => {
             print!("{USAGE}");
             Ok(())
@@ -204,24 +209,24 @@ async fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if logged && !e.contains(USAGE) => {
-            log::error(&e);
+            annales::error(&e);
             ExitCode::FAILURE
         }
         Err(e) => fail(&e),
     }
 }
 
-async fn print_queue(paths: &instance::Paths) -> Result<(), String> {
-    let r = instance::running(paths).ok_or("No hay nada sonando.")?;
-    let mpv = instance::connect(paths).await.ok_or("No se pudo conectar con mpv")?;
-    let titles = store::list_id(&r.url)
-        .and_then(|id| store::load().into_iter().find(|p| p.id == id))
+async fn print_queue(paths: &custos::Paths) -> Result<(), String> {
+    let r = custos::running(paths).ok_or("No hay nada sonando.")?;
+    let mpv = custos::connect(paths).await.ok_or("No se pudo conectar con mpv")?;
+    let titles = tabularium::list_id(&r.url)
+        .and_then(|id| tabularium::load().into_iter().find(|p| p.id == id))
         .map(|p| p.titles)
         .unwrap_or_default();
     // Sin println!: con `| head` la tubería se cierra antes y println! entraría en pánico.
     use std::io::Write;
     let mut out = std::io::stdout().lock();
-    for (i, entry) in queue::read(&mpv, &titles).await?.iter().enumerate() {
+    for (i, entry) in ordo::read(&mpv, &titles).await?.iter().enumerate() {
         let mark = if entry.current { "▶" } else { " " };
         if writeln!(out, "{mark} {:>3}  {}", i + 1, entry.title).is_err() {
             break;
@@ -230,12 +235,12 @@ async fn print_queue(paths: &instance::Paths) -> Result<(), String> {
     Ok(())
 }
 
-async fn volume(paths: &instance::Paths, value: Option<&String>) -> Result<(), String> {
-    let mpv = instance::connect(paths).await;
+async fn volume(paths: &custos::Paths, value: Option<&String>) -> Result<(), String> {
+    let mpv = custos::connect(paths).await;
     let Some(value) = value else {
         let current = match &mpv {
             Some(mpv) => mpv.get("volume").await.ok().and_then(|v| v.as_f64()),
-            None => settings::load().volume,
+            None => arbitrium::load().volume,
         };
         println!("Volumen: {}", current.map_or("100 (por defecto)".into(), |v| format!("{v:.0}")));
         return Ok(());
@@ -244,14 +249,14 @@ async fn volume(paths: &instance::Paths, value: Option<&String>) -> Result<(), S
     match mpv {
         // El motor lo guarda al ver el cambio.
         Some(mpv) => mpv.command(json!(["set_property", "volume", v.round()])).await.map(drop),
-        None => settings::update(|s| s.volume = Some(v.round())).map(drop),
+        None => arbitrium::update(|s| s.volume = Some(v.round())).map(drop),
     }
 }
 
-async fn normalize(paths: &instance::Paths, value: Option<&String>) -> Result<(), String> {
+async fn normalize(paths: &custos::Paths, value: Option<&String>) -> Result<(), String> {
     let on = match value.map(String::as_str) {
         None => {
-            let on = settings::load().normalize;
+            let on = arbitrium::load().normalize;
             println!("Igualar volumen: {}", if on { "activado" } else { "desactivado" });
             return Ok(());
         }
@@ -259,22 +264,22 @@ async fn normalize(paths: &instance::Paths, value: Option<&String>) -> Result<()
         Some("off") => false,
         Some(_) => return Err(USAGE.into()),
     };
-    settings::update(|s| s.normalize = on)?;
-    if let Some(mpv) = instance::connect(paths).await {
+    arbitrium::update(|s| s.normalize = on)?;
+    if let Some(mpv) = custos::connect(paths).await {
         // Se quita siempre antes de ponerlo, para no duplicarlo. Si no estaba, mpv da error.
-        let _ = mpv.command(json!(["af", "remove", settings::NORMALIZE_LABEL])).await;
+        let _ = mpv.command(json!(["af", "remove", arbitrium::NORMALIZE_LABEL])).await;
         if on {
-            mpv.command(json!(["af", "add", settings::normalize_af()])).await?;
+            mpv.command(json!(["af", "add", arbitrium::normalize_af()])).await?;
         }
     }
     Ok(())
 }
 
-async fn sleep_timer(paths: &instance::Paths, value: Option<&String>) -> Result<(), String> {
-    let mpv = instance::connect(paths).await.ok_or("No hay nada sonando.")?;
+async fn sleep_timer(paths: &custos::Paths, value: Option<&String>) -> Result<(), String> {
+    let mpv = custos::connect(paths).await.ok_or("No hay nada sonando.")?;
     let minutes = match value.map(String::as_str) {
         None => {
-            match queue::sleep_remaining(&mpv).await {
+            match ordo::sleep_remaining(&mpv).await {
                 Some(secs) => println!("La música se detiene en {} min.", secs.div_ceil(60)),
                 None => println!("Sin temporizador."),
             }
@@ -283,7 +288,7 @@ async fn sleep_timer(paths: &instance::Paths, value: Option<&String>) -> Result<
         Some("off") => None,
         Some(m) => Some(m.parse::<u64>().ok().filter(|&m| (1..=24 * 60).contains(&m)).ok_or(USAGE)?),
     };
-    queue::set_sleep(&mpv, minutes).await?;
+    ordo::set_sleep(&mpv, minutes).await?;
     match minutes {
         Some(m) => println!("La música se detendrá en {m} min."),
         None => println!("Temporizador quitado."),
@@ -295,11 +300,11 @@ async fn sleep_timer(paths: &instance::Paths, value: Option<&String>) -> Result<
 async fn warm_all(only: Option<String>) -> Result<(), String> {
     let ids: Vec<String> = match only {
         Some(id) => vec![id],
-        None => store::load().into_iter().map(|p| p.id).collect(),
+        None => tabularium::load().into_iter().map(|p| p.id).collect(),
     };
     let mut errors = Vec::new();
     for id in ids {
-        if let Err(e) = warm::prepare(&id, true, None).await {
+        if let Err(e) = praeludium::prepare(&id, true, None).await {
             errors.push(format!("{id}: {e}"));
         }
     }
@@ -316,14 +321,14 @@ fn tilde(path: &std::path::Path) -> String {
 }
 
 fn print_data_dirs() {
-    for (dir, what) in cleanup::data_dirs() {
+    for (dir, what) in lustratio::data_dirs() {
         let mark = if dir.exists() { "" } else { " (no existe)" };
         println!("  {:<28} {what}{mark}", tilde(&dir));
     }
 }
 
 async fn purge(confirmed: bool) -> Result<(), String> {
-    if cleanup::existing_dirs().is_empty() {
+    if lustratio::existing_dirs().is_empty() {
         println!("No hay datos de ytm-lite que borrar.");
         return Ok(());
     }
@@ -343,8 +348,8 @@ async fn purge(confirmed: bool) -> Result<(), String> {
             return Ok(());
         }
     }
-    instance::stop(&instance::paths()).await;
-    let removed = cleanup::purge()?;
+    custos::stop(&custos::paths()).await;
+    let removed = lustratio::purge()?;
     for dir in &removed {
         println!("Borrada: {}", tilde(dir));
     }
@@ -352,16 +357,16 @@ async fn purge(confirmed: bool) -> Result<(), String> {
 }
 
 fn uninstall() {
-    let install = cleanup::detect_install();
+    let install = lustratio::detect_install();
     let how = match install {
-        cleanup::Install::Pacman => "luego quita el paquete con pacman (pide tu contraseña)",
-        cleanup::Install::Manual(_) => "luego borra los archivos del programa",
+        lustratio::Install::Pacman => "luego quita el paquete con pacman (pide tu contraseña)",
+        lustratio::Install::Manual(_) => "luego borra los archivos del programa",
     };
     println!("Para desinstalar YT Music Lite, copia y pega en una terminal:\n");
-    println!("  {}\n", cleanup::uninstall_command(&install));
+    println!("  {}\n", lustratio::uninstall_command(&install));
     println!("Primero detiene la música y borra tus listas y datos; {how}.\n");
     println!("Para quitar solo el programa y conservar tus listas:\n");
-    println!("  {}\n", cleanup::uninstall_keep_data_command(&install));
+    println!("  {}\n", lustratio::uninstall_keep_data_command(&install));
     println!("Carpetas de datos de ytm-lite:");
     print_data_dirs();
 }
@@ -371,12 +376,12 @@ fn fail(msg: &str) -> ExitCode {
     ExitCode::FAILURE
 }
 
-async fn status(paths: &instance::Paths) -> Result<(), String> {
-    let Some(r) = instance::running(paths) else {
+async fn status(paths: &custos::Paths) -> Result<(), String> {
+    let Some(r) = custos::running(paths) else {
         println!("No hay nada sonando.");
         return Ok(());
     };
-    let mpv = instance::connect(paths).await.ok_or("No se pudo conectar con mpv")?;
+    let mpv = custos::connect(paths).await.ok_or("No se pudo conectar con mpv")?;
     let get = |prop| {
         let mpv = mpv.clone();
         async move { mpv.get(prop).await.unwrap_or(Value::Null) }
@@ -400,29 +405,30 @@ struct Queue {
 }
 
 fn build_queue(opts: &Opts) -> Option<Queue> {
-    let list_id = store::list_id(&opts.url)?;
-    let saved = store::load().into_iter().find(|p| p.id == list_id)?;
+    let list_id = tabularium::list_id(&opts.url)?;
+    let saved = tabularium::load().into_iter().find(|p| p.id == list_id)?;
     if saved.entries.is_empty() {
         return None;
     }
     let mut ids = saved.entries;
     let mut first = None;
     if opts.shuffle {
-        warm::shuffle(&mut ids);
-        first = warm::take(&list_id).filter(|s| ids.contains(&s.info.id));
+        praeludium::shuffle(&mut ids);
+        first = praeludium::take(&list_id).filter(|s| ids.contains(&s.info.id));
         if let Some(f) = &first {
             ids.retain(|id| *id != f.info.id);
         }
     }
-    let urls = ids.iter().map(|id| store::watch_url(id)).collect();
+    let urls = ids.iter().map(|id| tabularium::watch_url(id)).collect();
     Some(Queue { list_id, first, urls })
 }
 
-async fn play(paths: &instance::Paths, opts: Opts, toggle: bool) -> Result<(), String> {
-    if let Some(r) = instance::running(paths) {
-        instance::stop(paths).await;
+async fn play(paths: &custos::Paths, opts: Opts, toggle: bool) -> Result<(), String> {
+    if let Some(r) = custos::running(paths) {
+        custos::stop(paths).await;
         if toggle
-            && store::list_id(&r.url).or(Some(r.url.clone())) == store::list_id(&opts.url).or(Some(opts.url.clone()))
+            && tabularium::list_id(&r.url).or(Some(r.url.clone()))
+                == tabularium::list_id(&opts.url).or(Some(opts.url.clone()))
         {
             notify(&opts.icon, &opts.name, "Detenido");
             return Ok(());
@@ -446,13 +452,13 @@ async fn play(paths: &instance::Paths, opts: Opts, toggle: bool) -> Result<(), S
         "--demuxer-max-bytes=4MiB",
         "--demuxer-max-back-bytes=1MiB",
     ])
-    .args(mpv::lean_options().await)
+    .args(organum::lean_options().await)
     // Pocas zonas de memoria de glibc: evita que mpv acumule RAM sin devolverla tras muchas
     // horas (por defecto crea hasta 8 por núcleo, una por hilo que reserva memoria).
     .env("MALLOC_ARENA_MAX", "2")
     .arg(format!("--input-ipc-server={}", paths.socket.display()))
     // Volumen recordado e igualar volumen; los argumentos del usuario van después y mandan.
-    .args(settings::mpv_args(&settings::load()))
+    .args(arbitrium::mpv_args(&arbitrium::load()))
     .args(&opts.mpv_args);
     if queue.is_some() {
         // mpv arranca vacío; ytm-lite le pasa la cola por IPC. Sale cuando la cola termina.
@@ -470,18 +476,18 @@ async fn play(paths: &instance::Paths, opts: Opts, toggle: bool) -> Result<(), S
         });
     }
     let mut child = cmd.spawn().map_err(|e| format!("No se pudo iniciar mpv: {e}"))?;
-    instance::write_info(paths, &opts.url).map_err(|e| e.to_string())?;
+    custos::write_info(paths, &opts.url).map_err(|e| e.to_string())?;
 
     let outcome = run_bridge(paths, &opts, queue, &mut child).await;
 
     let _ = child.start_kill();
     let _ = tokio::time::timeout(Duration::from_secs(3), child.wait()).await;
-    instance::clear(paths);
+    custos::clear(paths);
     outcome
 }
 
 async fn run_bridge(
-    paths: &instance::Paths,
+    paths: &custos::Paths,
     opts: &Opts,
     queue: Option<Queue>,
     child: &mut tokio::process::Child,
@@ -489,7 +495,7 @@ async fn run_bridge(
     // mpv crea el socket al arrancar; se espera hasta 10 s.
     let mut tries = 0;
     let (mpv, mut events) = loop {
-        match mpv::Mpv::connect(&paths.socket).await {
+        match organum::Mpv::connect(&paths.socket).await {
             Ok(conn) => break conn,
             Err(e) => {
                 if let Ok(Some(status)) = child.try_wait() {
@@ -509,8 +515,8 @@ async fn run_bridge(
     }
     // Peticiones de la ventana o de la terminal (saltar a una canción, temporizador).
     let base = OBSERVED.len() as u64;
-    mpv.observe(base + 1, queue::JUMP_PROP).await?;
-    mpv.observe(base + 2, queue::SLEEP_PROP).await?;
+    mpv.observe(base + 1, ordo::JUMP_PROP).await?;
+    mpv.observe(base + 2, ordo::SLEEP_PROP).await?;
     // Los errores de mpv (no puede abrir una URL, falla yt-dlp dentro de mpv…) van al registro.
     mpv.command(json!(["request_log_messages", "error"])).await?;
 
@@ -539,12 +545,12 @@ async fn run_bridge(
         // Sin canción de arranque preparada: la primera la resuelve ytm-lite (~2 s con el cliente
         // sin anuncios) en vez de mpv (~9 s). Si falla, mpv lo intenta a su manera.
         if q.first.is_none() && !q.urls.is_empty() {
-            match prefetch::resolve(&q.urls[0]).await {
+            match praecursor::resolve(&q.urls[0]).await {
                 Ok(stream) => {
                     q.urls.remove(0);
                     q.first = Some(stream);
                 }
-                Err(e) => log::error(&format!("primera canción: {}", e.message)),
+                Err(e) => annales::error(&format!("primera canción: {}", e.message)),
             }
         }
         if let Some(first) = q.first {
@@ -552,7 +558,7 @@ async fn run_bridge(
             let options = first.file_options();
             first.wait_ready().await; // solo espera si se preparó hace menos de 3 s
             iface.get_mut().await.state.resolved.insert(first.direct_url.clone(), first.info);
-            mpris::publish_ids(&mpv, &iface).await;
+            nuntius::publish_ids(&mpv, &iface).await;
             mpv.command(json!(["loadfile", first.direct_url, "append-play", -1, options])).await?;
         }
         for (i, url) in q.urls.iter().enumerate() {
@@ -565,28 +571,28 @@ async fn run_bridge(
 
     let mut sigterm = signal(SignalKind::terminate()).map_err(|e| e.to_string())?;
     let mut sigint = signal(SignalKind::interrupt()).map_err(|e| e.to_string())?;
-    let prefetcher = prefetch::Prefetcher::default();
+    let prefetcher = praecursor::Prefetcher::default();
     // Si mpv sale sin haber cargado ninguna canción, la lista no existe o es privada.
     let mut loaded = false;
     // Detenido a propósito (señal o temporizador): no es un error aunque no sonara nada.
     let mut stopped = false;
     let mut sleep_at: Option<tokio::time::Instant> = None;
-    let mut saved_volume = settings::load().volume;
+    let mut saved_volume = arbitrium::load().volume;
     // Hasta que suena la primera canción no se lanza nada más con yt-dlp: competiría con ella.
     let mut started = false;
     loop {
         tokio::select! {
             ev = events.recv() => match ev {
-                None | Some(mpv::Event::Shutdown) => break,
+                None | Some(organum::Event::Shutdown) => break,
                 // Los de `ipc_N` son clientes (la ventana, la terminal) que se desconectaron: no son fallos.
-                Some(mpv::Event::Log { prefix, .. }) if prefix.starts_with("ipc") => {}
-                Some(mpv::Event::Log { prefix, level, text }) => log::error(&format!("mpv [{prefix}] {level}: {text}")),
+                Some(organum::Event::Log { prefix, .. }) if prefix.starts_with("ipc") => {}
+                Some(organum::Event::Log { prefix, level, text }) => annales::error(&format!("mpv [{prefix}] {level}: {text}")),
                 // Una canción precargada que no se pudo abrir: se pide otra URL y se vuelve a ella.
-                Some(mpv::Event::LoadFailed { entry_id }) => {
+                Some(organum::Event::LoadFailed { entry_id }) => {
                     let (mpv, iface, prefetcher) = (mpv.clone(), iface.clone(), prefetcher.clone());
                     tokio::spawn(async move {
                         if let Err(e) = prefetcher.recover(&mpv, &iface, entry_id).await {
-                            log::error(&format!("recuperar canción: {e}"));
+                            annales::error(&format!("recuperar canción: {e}"));
                         }
                     });
                 }
@@ -594,7 +600,7 @@ async fn run_bridge(
                     // Precargar la siguiente al cambiar de canción, al expandirse la lista y al
                     // reanudar (tras una pausa larga la URL precargada puede estar por caducar).
                     let mut wants_prefetch = false;
-                    if matches!(ev, mpv::Event::PlaybackRestart) && !started {
+                    if matches!(ev, organum::Event::PlaybackRestart) && !started {
                         started = true;
                         wants_prefetch = true;
                         // Releer la lista de YouTube, ajustar la cola en vivo (canciones añadidas o
@@ -604,36 +610,36 @@ async fn run_bridge(
                             let (mpv, iface, prefetcher) = (mpv.clone(), iface.clone(), prefetcher.clone());
                             tokio::spawn(async move {
                                 let list = id.clone();
-                                match tokio::task::spawn_blocking(move || store::refresh(&list)).await {
+                                match tokio::task::spawn_blocking(move || tabularium::refresh(&list)).await {
                                     Ok(Ok(p)) => match prefetcher.sync_queue(&mpv, &iface, &p.entries).await {
                                         Ok((0, 0)) => {}
                                         Ok((added, removed)) => eprintln!("ytm-lite: cola actualizada: +{added} −{removed}"),
-                                        Err(e) => log::error(&format!("actualizar cola: {e}")),
+                                        Err(e) => annales::error(&format!("actualizar cola: {e}")),
                                     },
-                                    Ok(Err(e)) => log::error(&format!("releer la lista: {e}")),
-                                    Err(e) => log::error(&format!("releer la lista: {e}")),
+                                    Ok(Err(e)) => annales::error(&format!("releer la lista: {e}")),
+                                    Err(e) => annales::error(&format!("releer la lista: {e}")),
                                 }
-                                if let Err(e) = warm::prepare(&id, false, exclude.as_deref()).await {
-                                    log::error(&format!("canción de arranque: {e}"));
+                                if let Err(e) = praeludium::prepare(&id, false, exclude.as_deref()).await {
+                                    annales::error(&format!("canción de arranque: {e}"));
                                 }
                             });
                         }
                     }
-                    if let mpv::Event::PropertyChange { name, data } = &ev {
+                    if let organum::Event::PropertyChange { name, data } = &ev {
                         match name.as_str() {
-                            queue::JUMP_PROP => {
-                                if let Some(index) = queue::parse_jump(data) {
+                            ordo::JUMP_PROP => {
+                                if let Some(index) = ordo::parse_jump(data) {
                                     let (mpv, iface, prefetcher) = (mpv.clone(), iface.clone(), prefetcher.clone());
                                     tokio::spawn(async move {
                                         if let Err(e) = prefetcher.jump(&mpv, &iface, index).await {
-                                            log::error(&format!("saltar: {e}"));
+                                            annales::error(&format!("saltar: {e}"));
                                         }
                                     });
                                 }
                                 continue;
                             }
-                            queue::SLEEP_PROP => {
-                                let now = prefetch::now();
+                            ordo::SLEEP_PROP => {
+                                let now = praecursor::now();
                                 sleep_at = data.as_u64().filter(|&at| at > now).map(|at| {
                                     tokio::time::Instant::now() + Duration::from_secs(at - now)
                                 });
@@ -643,9 +649,9 @@ async fn run_bridge(
                             "volume" => {
                                 let volume = data.as_f64().map(f64::round);
                                 if volume.is_some() && volume != saved_volume {
-                                    match settings::update(|s| s.volume = volume) {
+                                    match arbitrium::update(|s| s.volume = volume) {
                                         Ok(_) => saved_volume = volume,
-                                        Err(e) => log::error(&format!("guardar el volumen: {e}")),
+                                        Err(e) => annales::error(&format!("guardar el volumen: {e}")),
                                     }
                                 }
                             }
@@ -655,8 +661,8 @@ async fn run_bridge(
                         wants_prefetch = matches!(name.as_str(), "playlist-pos" | "playlist-count")
                             || (name == "pause" && data == &json!(false));
                     }
-                    if let Err(e) = mpris::handle_event(&iface, &mpv, ev).await {
-                        log::error(&format!("error de D-Bus: {e}"));
+                    if let Err(e) = nuntius::handle_event(&iface, &mpv, ev).await {
+                        annales::error(&format!("error de D-Bus: {e}"));
                     }
                     if wants_prefetch && started {
                         prefetcher.spawn(mpv.clone(), iface.clone());

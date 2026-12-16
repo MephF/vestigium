@@ -1,10 +1,12 @@
+//! *Medicus*: el médico. Diagnostica qué falla.
+//!
 //! `ytm-lite doctor`: comprueba que todo lo que necesita ytm-lite está instalado y funciona.
 //!
 //! La ventana usa [`ytdlp_warning`] para avisar cuando yt-dlp lleva mucho sin actualizarse:
 //! YouTube cambia a menudo y un yt-dlp viejo es la causa más común de que nada suene.
 
-use crate::prefetch::{self, CLIENTS};
-use crate::{log, mpv, store};
+use crate::praecursor::{self, CLIENTS};
+use crate::{annales, organum, tabularium};
 use std::process::{Command, Stdio};
 use std::time::Instant;
 
@@ -44,7 +46,7 @@ pub fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
 }
 
 pub fn today() -> i64 {
-    (prefetch::now() / 86_400) as i64
+    (praecursor::now() / 86_400) as i64
 }
 
 /// Antigüedad en días de una versión de yt-dlp (`2026.12.12`, `2026.12.12.1`, nightly
@@ -123,7 +125,7 @@ fn http_status(url: &str, user_agent: Option<&str>) -> Option<u16> {
 async fn check_client(r: &mut Report, client: Option<&str>, video: &str, missing: Level) -> bool {
     let name = format!("cliente {}", client.unwrap_or("por defecto de yt-dlp"));
     let start = Instant::now();
-    let stream = match prefetch::resolve_with(&store::watch_url(video), client).await {
+    let stream = match praecursor::resolve_with(&tabularium::watch_url(video), client).await {
         Ok(stream) => stream,
         Err(e) => {
             r.line(missing, &name, &e.message);
@@ -131,14 +133,14 @@ async fn check_client(r: &mut Report, client: Option<&str>, video: &str, missing
         }
     };
     let secs = start.elapsed().as_secs_f64();
-    let wait = stream.ready_at_ms.saturating_sub(prefetch::now() * 1000) as f64 / 1000.0;
+    let wait = stream.ready_at_ms.saturating_sub(praecursor::now() * 1000) as f64 / 1000.0;
     stream.wait_ready().await;
     let ad = if wait > 0.5 { format!(", espera {wait:.0} s de anuncio") } else { ", sin anuncio".into() };
     match http_status(&stream.direct_url, stream.user_agent.as_deref()) {
         Some(code @ (200 | 206)) => {
             let secs = format!("{secs:.1}").replace('.', ",");
-            // A veces YouTube da una URL que solo sirve el primer ~1 MB (ver prefetch::serves_whole).
-            let partial = prefetch::serves_whole(&stream).await == Some(false);
+            // A veces YouTube da una URL que solo sirve el primer ~1 MB (ver praecursor::serves_whole).
+            let partial = praecursor::serves_whole(&stream).await == Some(false);
             let whole = if partial {
                 "pero solo el principio de esta URL (pasa a veces; ytm-lite pide otra)"
             } else {
@@ -184,7 +186,7 @@ pub async fn run() -> bool {
         }
     }
     if mpv_found {
-        let unknown = mpv::unknown_lean_options().await;
+        let unknown = organum::unknown_lean_options().await;
         if unknown.is_empty() {
             r.line(Level::Ok, "opciones de mpv", "las reconoce todas");
         } else {
@@ -204,7 +206,7 @@ pub async fn run() -> bool {
     }
 
     if ytdlp.is_some() {
-        let video = store::load().into_iter().find_map(|p| p.entries.into_iter().next());
+        let video = tabularium::load().into_iter().find_map(|p| p.entries.into_iter().next());
         let video = video.as_deref().unwrap_or(TEST_VIDEO);
         println!("\nYouTube (video {video})");
         // Si el primer cliente falla se usa el siguiente: solo es grave si fallan todos.
@@ -219,9 +221,9 @@ pub async fn run() -> bool {
         }
     }
 
-    let errors = log::tail(usize::MAX);
-    println!("\nRegistro: {}", log::path().display());
-    let today = &log::timestamp()[..10];
+    let errors = annales::tail(usize::MAX);
+    println!("\nRegistro: {}", annales::path().display());
+    let today = &annales::timestamp()[..10];
     let recent = errors.iter().filter(|l| l.starts_with(today)).count();
     match errors.last() {
         Some(last) => println!("  {recent} errores hoy. Último:\n  {last}\n  (ytm-lite log para ver más)"),

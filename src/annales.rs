@@ -1,3 +1,5 @@
+//! *Annales*: la crónica de lo que pasó cada año. Aquí, el registro de errores.
+//!
 //! Registro de errores: `~/.local/state/ytm-lite/ytm-lite.log`.
 //!
 //! Cuando la ventana lanza el motor, su stderr va a /dev/null; sin este archivo un fallo no
@@ -10,7 +12,7 @@ use std::path::PathBuf;
 const MAX_BYTES: u64 = 256 * 1024;
 
 pub fn path() -> PathBuf {
-    crate::store::xdg_dir("XDG_STATE_HOME", ".local/state").join("ytm-lite.log")
+    crate::tabularium::xdg_dir("XDG_STATE_HOME", ".local/state").join("ytm-lite.log")
 }
 
 fn program() -> String {

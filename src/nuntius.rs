@@ -1,7 +1,9 @@
+//! *Nuntius*: el mensajero. Le cuenta al escritorio qué suena (MPRIS) y le trae sus órdenes.
+//!
 //! Interfaces MPRIS 2 (https://specifications.freedesktop.org/mpris-spec/latest/)
 //! publicadas en D-Bus para que KDE/GNOME muestren la canción y sus controles.
 
-use crate::mpv::{Event, Mpv};
+use crate::organum::{Event, Mpv};
 use serde_json::{Value as Json, json};
 use std::collections::HashMap;
 use zbus::interface;
@@ -145,7 +147,7 @@ pub struct Player {
 impl Player {
     async fn run(&self, cmd: Json) {
         if let Err(e) = self.mpv.command(cmd.clone()).await {
-            crate::log::error(&format!("{cmd} falló: {e}"));
+            crate::annales::error(&format!("{cmd} falló: {e}"));
         }
     }
 }
@@ -360,12 +362,12 @@ fn meta_get(meta: &Json, key: &str) -> Option<String> {
     meta.as_object()?.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).and_then(|(_, v)| v.as_str()).map(str::to_owned)
 }
 
-/// Publica en mpv qué video es cada URL precargada ([`crate::queue::IDS_PROP`]): la ventana lo
+/// Publica en mpv qué video es cada URL precargada ([`crate::ordo::IDS_PROP`]): la ventana lo
 /// usa para mostrar la cola y la portada.
 pub async fn publish_ids(mpv: &Mpv, iface: &InterfaceRef<Player>) {
     let ids: serde_json::Map<String, Json> =
         iface.get().await.state.resolved.iter().map(|(url, r)| (url.clone(), Json::from(r.id.clone()))).collect();
-    let _ = mpv.command(json!(["set_property", crate::queue::IDS_PROP, ids])).await;
+    let _ = mpv.command(json!(["set_property", crate::ordo::IDS_PROP, ids])).await;
 }
 
 pub async fn handle_event(iface: &InterfaceRef<Player>, mpv: &Mpv, ev: Event) -> zbus::Result<()> {

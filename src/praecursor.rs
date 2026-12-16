@@ -1,11 +1,13 @@
+//! *Praecursor*: el que se adelanta. Prepara las canciones siguientes antes de que hagan falta.
+//!
 //! Precarga de la siguiente canción.
 //!
 //! Sin esto, mpv llama a yt-dlp al empezar cada canción (~4 s de silencio). Aquí se resuelve
 //! la URL de audio de la *siguiente* mientras suena la actual y se cambia en la cola de mpv
 //! por la URL directa de googlevideo, que mpv abre en ~0,4 s.
 
-use crate::mpris::{Player, Resolved};
-use crate::mpv::Mpv;
+use crate::nuntius::{Player, Resolved};
+use crate::organum::Mpv;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::process::Stdio;
@@ -291,7 +293,7 @@ impl Prefetcher {
             // crecería un poco en cada vuelta a la lista, sin límite.
             iface.get_mut().await.state.resolved.remove(entry);
         }
-        crate::mpris::publish_ids(mpv, iface).await;
+        crate::nuntius::publish_ids(mpv, iface).await;
         Ok(Some(direct))
     }
 
@@ -319,7 +321,7 @@ impl Prefetcher {
             match swapped {
                 Ok(Some(direct)) => target = direct,
                 Ok(None) => {}
-                Err(e) => crate::log::error(&format!("saltar a la canción {}: {e}", index + 1)),
+                Err(e) => crate::annales::error(&format!("saltar a la canción {}: {e}", index + 1)),
             }
         }
         // La cola pudo moverse mientras se resolvía: se busca la entrada otra vez.
@@ -358,7 +360,7 @@ impl Prefetcher {
         let Some(direct) = swapped? else {
             return Ok(());
         };
-        crate::log::error(&format!("recuperada tras un fallo al abrirla: {original}"));
+        crate::annales::error(&format!("recuperada tras un fallo al abrirla: {original}"));
         if came_from_here
             && let Some((index, _)) = find_entry(&mpv.get("playlist").await?, &direct)
             && mpv.get("playlist-pos").await?.as_i64() == Some(index as i64 + 1)
@@ -388,8 +390,12 @@ impl Prefetcher {
                 .enumerate()
                 .map(|(i, it)| {
                     let file = it["filename"].as_str().unwrap_or_default();
-                    let id =
-                        player.state.resolved.get(file).map(|r| r.id.clone()).or_else(|| crate::store::video_id(file));
+                    let id = player
+                        .state
+                        .resolved
+                        .get(file)
+                        .map(|r| r.id.clone())
+                        .or_else(|| crate::tabularium::video_id(file));
                     (i, id, it["current"].as_bool() == Some(true))
                 })
                 .collect()
@@ -419,12 +425,12 @@ impl Prefetcher {
         for id in entries.iter().filter(|id| !have.contains(id.as_str())) {
             let pos = mpv.get("playlist-pos").await?.as_i64().unwrap_or(0).max(0) as usize;
             let count = mpv.get("playlist-count").await?.as_i64().unwrap_or(0).max(0) as usize;
-            let index = pos + 1 + crate::warm::random_below(count.saturating_sub(pos));
-            mpv.command(json!(["loadfile", crate::store::watch_url(id), "insert-at", index])).await?;
+            let index = pos + 1 + crate::praeludium::random_below(count.saturating_sub(pos));
+            mpv.command(json!(["loadfile", crate::tabularium::watch_url(id), "insert-at", index])).await?;
             added += 1;
         }
         if removed > 0 {
-            crate::mpris::publish_ids(mpv, iface).await;
+            crate::nuntius::publish_ids(mpv, iface).await;
         }
         Ok((added, removed))
     }
@@ -434,7 +440,7 @@ impl Prefetcher {
         let me = self.clone();
         tokio::spawn(async move {
             if let Err(e) = me.run(&mpv, &iface).await {
-                crate::log::error(&format!("precarga: {e}"));
+                crate::annales::error(&format!("precarga: {e}"));
             }
         });
     }

@@ -11,11 +11,11 @@ path = "src/lib.rs"
 
 [[bin]]
 name = "ytm-lite"
-path = "src/main.rs"
+path = "src/cor.rs"
 
 [[bin]]
 name = "ytm-lite-gui"
-path = "src/gui.rs"
+path = "src/facies.rs"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

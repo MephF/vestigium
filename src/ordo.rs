@@ -1,3 +1,5 @@
+//! *Ordo*: el orden. El de las canciones en la cola.
+//!
 //! La cola vista desde fuera del motor (la ventana y `ytm-lite queue`), y las propiedades de mpv
 //! con las que se comunican con él.
 //!
@@ -5,7 +7,7 @@
 //! video es: publica esa relación en [`IDS_PROP`]. Para pedirle cosas (saltar, temporizador) se
 //! escribe en propiedades `user-data` que el motor observa.
 
-use crate::mpv::Mpv;
+use crate::organum::Mpv;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
@@ -26,7 +28,7 @@ pub struct Entry {
 
 /// ID de video de una entrada de la cola.
 pub fn video_id_of(filename: &str, ids: &Value) -> Option<String> {
-    ids.get(filename).and_then(Value::as_str).map(str::to_owned).or_else(|| crate::store::video_id(filename))
+    ids.get(filename).and_then(Value::as_str).map(str::to_owned).or_else(|| crate::tabularium::video_id(filename))
 }
 
 /// Arma la cola a partir de la propiedad `playlist` de mpv. `titles`: los de la lista guardada;
@@ -74,7 +76,7 @@ pub async fn current_video_id(mpv: &Mpv) -> Option<String> {
 
 /// Pide al motor que salte a la entrada `index` (desde 0).
 pub async fn request_jump(mpv: &Mpv, index: usize) -> Result<(), String> {
-    let mark = crate::prefetch::now_ms();
+    let mark = crate::praecursor::now_ms();
     mpv.command(json!(["set_property", JUMP_PROP, format!("{index}:{mark}")])).await.map(drop)
 }
 
@@ -85,14 +87,14 @@ pub fn parse_jump(value: &Value) -> Option<i64> {
 
 /// Programa (o quita, con `None`) el temporizador del motor.
 pub async fn set_sleep(mpv: &Mpv, minutes: Option<u64>) -> Result<u64, String> {
-    let at = minutes.map_or(0, |m| crate::prefetch::now() + m * 60);
+    let at = minutes.map_or(0, |m| crate::praecursor::now() + m * 60);
     mpv.command(json!(["set_property", SLEEP_PROP, at])).await.map(|_| at)
 }
 
 /// Segundos que faltan para que el temporizador detenga la música.
 pub async fn sleep_remaining(mpv: &Mpv) -> Option<u64> {
     let at = mpv.get(SLEEP_PROP).await.ok()?.as_u64().filter(|&at| at > 0)?;
-    Some(at.saturating_sub(crate::prefetch::now()))
+    Some(at.saturating_sub(crate::praecursor::now()))
 }
 
 #[cfg(test)]

@@ -1,3 +1,5 @@
+//! *Arbitrium*: el albedrío. Tus preferencias, a tu arbitrio.
+//!
 //! Preferencias que se recuerdan entre sesiones: `~/.config/ytm-lite/settings.json`.
 
 use serde::{Deserialize, Serialize};
@@ -34,7 +36,7 @@ impl Default for Settings {
 }
 
 pub fn path() -> PathBuf {
-    crate::store::xdg_dir("XDG_CONFIG_HOME", ".config").join("settings.json")
+    crate::tabularium::xdg_dir("XDG_CONFIG_HOME", ".config").join("settings.json")
 }
 
 pub fn load() -> Settings {

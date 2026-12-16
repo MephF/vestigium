@@ -1,3 +1,5 @@
+//! *Tabularium*: el archivo de Roma, donde se guardaba la memoria de la ciudad. Aquí se guardan tus listas.
+//!
 //! Listas guardadas: `~/.config/ytm-lite/playlists.json` y portadas en `~/.cache/ytm-lite/covers/`.
 
 use serde::{Deserialize, Serialize};
