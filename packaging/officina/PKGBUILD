@@ -76,5 +76,10 @@ package() {
   install -Dm755 target/release/vestigium-gui "$pkgdir/usr/bin/vestigium-officina-gui"
   install -Dm644 assets/vestigium-officina.desktop -t "$pkgdir/usr/share/applications/"
   install -Dm644 assets/vestigium-officina.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps/"
+  # En tamaños pequeños, la versión simplificada: los surcos finos se volverían una mancha.
+  local size
+  for size in 16 22 24 32; do
+    install -Dm644 assets/vestigium-officina-pequeno.svg "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/vestigium-officina.svg"
+  done
   install -Dm644 README.md -t "$pkgdir/usr/share/doc/$pkgname/"
 }
