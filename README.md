@@ -42,6 +42,20 @@ lo instala como paquete `ytm-lite`: binarios en `/usr/bin`, lanzador e icono del
 Para actualizar, `git pull` y otra vez `makepkg -si`; para quitarlo, `sudo pacman -R ytm-lite`.
 Cada release trae también el paquete ya compilado (`sudo pacman -U ytm-lite-*.pkg.tar.zst`).
 
+### Desinstalar
+
+En la ventana, menú ⋮ → «Desinstalar…» muestra el comando con un botón para copiarlo (o
+`ytm-lite uninstall` en la terminal). Con el paquete de pacman es:
+
+```sh
+ytm-lite purge --yes && sudo pacman -R ytm-lite   # borra tus listas y datos, y quita el programa
+sudo pacman -R ytm-lite                           # quita el programa y conserva tus listas
+```
+
+pacman no toca las carpetas personales (así lo piden las normas de Arch), por eso el borrado
+de datos lo hace `ytm-lite purge`. Si ya quitaste el paquete, al desinstalar avisa de qué
+carpetas quedan.
+
 Si antes lo instalaste a mano, borra esa copia: `~/.local/bin` va antes que `/usr/bin` en el
 `PATH` y el lanzador de `~/.local/share/applications` tapa al del paquete.
 
@@ -71,6 +85,9 @@ ytm-lite play <url> ...   # reproduce, reemplazando lo que suene
 ytm-lite stop | pause | next | prev | status
 ytm-lite log [<n>]         # últimos errores registrados
 ytm-lite doctor            # comprueba programas, versión de yt-dlp y que YouTube sirva el audio
+ytm-lite clear-cache       # borra portadas y canciones de arranque y las prepara de nuevo
+ytm-lite purge [--yes]     # detiene la música y borra todas tus listas y datos
+ytm-lite uninstall         # muestra el comando para desinstalar (copiar y pegar)
 ytm-lite add <url> [--name <texto>] | list | remove <id>
 ```
 
@@ -101,6 +118,19 @@ el de por defecto si ese falla). Termina con error si algo impide reproducir. Lo
 cada sesión quedan en el registro (`ytm-lite log`).
 
 La ventana también avisa al abrirse si yt-dlp tiene más de 30 días o no está instalado.
+
+### Datos que guarda y cómo limpiarlos
+
+| Carpeta | Qué guarda |
+|---|---|
+| `~/.config/ytm-lite/` | tus listas guardadas |
+| `~/.cache/ytm-lite/` | portadas y canciones de arranque |
+| `~/.local/share/ytm-lite/` | imágenes personalizadas de las listas |
+| `~/.local/state/ytm-lite/` | registro de errores |
+
+Menú ⋮ de la ventana → «Borrar caché» (`ytm-lite clear-cache`) vacía la caché y la vuelve a
+preparar: sirve si una portada no se actualiza o la primera canción no suena. «Borrar todos mis
+datos…» (`ytm-lite purge`) detiene la música y borra las cuatro carpetas; pide confirmación.
 
 ## Detalles
 
