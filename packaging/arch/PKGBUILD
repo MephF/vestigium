@@ -39,7 +39,7 @@ optdepends=(
   'kdialog: diálogos de la ventana (renombrar, elegir imagen, eliminar)'
   'libnotify: notificaciones al reproducir y detener'
 )
-# El repositorio es privado: se clona la copia local en vez de GitHub.
+# Se clona la copia local (lo que tenga commit aquí), no GitHub: así compila también la CI.
 source=("$pkgname::git+file://$(git -C "$startdir" rev-parse --show-toplevel)")
 sha256sums=('SKIP')
 

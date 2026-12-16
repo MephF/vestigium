@@ -35,14 +35,42 @@ Las listas se guardan en `~/.config/vestigium/playlists.json`; las portadas en
 
 ## Requisitos
 
-`mpv`, `yt-dlp`, `libnotify` (para `notify-send`), `ffmpeg` (recorta las imágenes),
-`kdialog` (diálogos de la ventana) y Rust para compilar.
+`mpv`, `yt-dlp`, `libnotify` (para `notify-send`), `ffmpeg` (recorta las imágenes) y `kdialog`
+(diálogos de la ventana). Con el paquete de pacman llegan solos; para compilar hace falta Rust.
 
 ```sh
 sudo pacman -S mpv yt-dlp libnotify ffmpeg kdialog rust
 ```
 
-## Instalar con pacman (Arch, CachyOS…)
+## Instalar (Arch, CachyOS, Manjaro…)
+
+Vestigium tiene su propio repositorio de pacman, con los paquetes firmados. Se añade una vez y
+las actualizaciones llegan con `sudo pacman -Syu`, como cualquier otro programa.
+
+1. Importa la clave con la que se firman los paquetes:
+
+   ```sh
+   curl -sL https://github.com/MephF/vestigium/releases/download/repo/vestigium.asc | sudo pacman-key --add -
+   sudo pacman-key --lsign-key C154B0D83291C739E385CA6C1EEE1A7FB298EEC3
+   ```
+
+2. Añade esto al final de `/etc/pacman.conf`:
+
+   ```ini
+   [vestigium]
+   Server = https://github.com/MephF/vestigium/releases/download/repo
+   ```
+
+3. Instala y abre **Vestigium** desde el menú:
+
+   ```sh
+   sudo pacman -Syu vestigium
+   ```
+
+La clave también está en este repositorio (`packaging/arch/vestigium.asc`). Cada release trae
+además el paquete suelto (`sudo pacman -U vestigium-*.pkg.tar.zst`).
+
+### Compilarlo tú
 
 ```sh
 cd packaging/arch
@@ -51,8 +79,6 @@ makepkg -si
 
 Compila lo que tenga commit en el repositorio (no los cambios sin guardar), pasa los tests y
 lo instala como paquete `vestigium`: binarios en `/usr/bin`, lanzador e icono del sistema.
-Para actualizar, `git pull` y otra vez `makepkg -si`; para quitarlo, `sudo pacman -R vestigium`.
-Cada release trae también el paquete ya compilado (`sudo pacman -U vestigium-*.pkg.tar.zst`).
 
 ### Desinstalar
 
@@ -286,8 +312,10 @@ La CI (GitHub Actions, en un contenedor de Arch) revisa cada push a `main` y cad
 PKGBUILD y añade a la release el paquete de pacman, el tarball con los binarios y
 `SHA256SUMS`; si la release no existe, la crea con las notas de
 `.github/release-notes/<tag>.md` (o, si falta, con el mensaje del tag) (las versiones con guion,
-como `-alpha.3`, quedan como previas). Desde la pestaña Actions se puede lanzar a mano para
-obtener el paquete sin publicar nada.
+como `-alpha.3`, quedan como previas). Después firma el paquete y lo publica en el repositorio
+de pacman (`packaging/arch/publicar-repo.sh`, con la clave guardada como secreto
+`VESTIGIUM_FIRMA_GPG`). Desde la pestaña Actions se puede lanzar a mano para obtener el paquete
+sin publicar nada.
 
 ## Ideas para más adelante
 

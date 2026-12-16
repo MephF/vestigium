@@ -1,4 +1,5 @@
-# Comprueba cada push y PR; con un tag v* compila el paquete y lo publica en la release.
+# Comprueba cada push y PR; con un tag v* compila el paquete, lo publica en la release y en el
+# repositorio de pacman (release `repo`).
 #
 # Corre en un contenedor de Arch, igual que el equipo donde se usa: el paquete y los binarios
 # del tarball se enlazan contra las mismas bibliotecas.
@@ -109,3 +110,14 @@ jobs:
             [[ $TAG == *-* ]] && prerelease=(--prerelease)
             gh release create "$TAG" --verify-tag --notes-file "$notes" --title "vestigium $TAG" "${prerelease[@]}" dist/*
           fi
+      - name: Publicar en el repositorio de pacman
+        # La clave de firma solo existe en este repositorio: en un fork este paso no corre.
+        if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'MephF/vestigium'
+        env:
+          FIRMA_GPG: ${{ secrets.VESTIGIUM_FIRMA_GPG }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          export GNUPGHOME=$(mktemp -d)
+          gpg --batch --import <<< "$FIRMA_GPG"
+          packaging/arch/publicar-repo.sh dist/vestigium-*.pkg.tar.zst
