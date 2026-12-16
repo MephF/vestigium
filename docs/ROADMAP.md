@@ -49,7 +49,7 @@ Ideas para llevarlo a la interfaz:
 | 0.1 | ~~Decidir licencia, nombre visible y el correo de los commits~~: GPL-3.0 o posterior, **Vestigium** · *Vestigia manent*, y el correo anónimo de GitHub | hecho |
 | 0.2 | ~~`LICENSE`, aviso «no afiliado a Google/YouTube», `CONTRIBUTING.md`, plantilla de PR y `CODEOWNERS`~~ | hecho (2026-12-16) |
 | 0.3 | ~~Ramas: `main` (estable, la del AUR) y `dev` (experimental, por defecto para PR). Reglas: PR obligatorio, CI en verde, revisión del dueño y sin `force-push`. Las Actions de forks necesitan aprobación~~ | hecho (2026-12-16) |
-| 0.4 | Primera versión estable `0.1.0` desde `main` | release en GitHub con paquete y `SHA256SUMS` |
+| 0.4 | ~~Primera versión estable `0.1.0` desde `main`~~ | hecho: v0.1.0 (2026-12-16) |
 | 0.4b | ~~**Repositorio propio de pacman** en las releases de GitHub, con los paquetes firmados. Mientras AUR no admita cuentas nuevas, es la vía principal; luego queda como alternativa~~ | hecho (2026-12-16) |
 | 0.5 | PKGBUILD de AUR (cuando reabra el registro de cuentas): `vestigium-bin` (usa el binario de la release, se instala en segundos) y, si se quiere, `vestigium` (compila el código) | `makepkg` y `namcap` en un contenedor Arch limpio |
 | 0.6 | Cuenta de AUR con clave SSH (la crea el dueño) y primer `git push` al AUR | `yay -S vestigium-bin` en un sistema limpio: instala, abre y suena |
