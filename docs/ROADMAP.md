@@ -3,6 +3,28 @@
 Cada paso es pequeño y se verifica antes de pasar al siguiente: se puede publicar y probar por
 separado. El orden recomendado es 0 → 1 → 2 → 3 → 7 → 4 → 5 → 6.
 
+## Concepto: tu colección de vinilos
+
+La app es la estantería donde guardas tus discos.
+- **Cada playlist es un vinilo** con su funda (la portada de la lista), en una estantería o en
+  un mueble de discos.
+- **Explorar** tus listas es como pasar los discos con los dedos.
+- **Elegir uno** lo saca de la funda y lo pone en el tocadiscos. Esa es la vista «Ahora suena».
+
+Ideas para llevarlo a la interfaz:
+- **Biblioteca:**
+  - fundas en cuadrícula, o de canto en un estante;
+  - la que suena aparece fuera de su funda, con el disco asomando.
+- **Al reproducir:** el disco sale de la funda y se coloca en el tocadiscos, con una transición
+  corta.
+- **«Ahora suena»:**
+  - el disco con la portada en la etiqueta del centro, sobre el fondo difuminado con sus
+    colores;
+  - el giro solo mientras suena y a pocos fotogramas por segundo, o desactivable. La ventana se
+    dibuja por software y una animación continua gasta CPU: hay que medirla.
+- **Detalles de disco de verdad:** cara A y cara B para dividir listas largas, una «etiqueta»
+  con los datos de la lista y el surco como barra de progreso.
+
 ## Principios
 
 - **El rendimiento también es UX.** La app tiene que poder sonar sin límite de tiempo. Cada fase
