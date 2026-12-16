@@ -12,4 +12,4 @@
 - [ ] `cargo fmt`, `cargo clippy --all-targets -- -D warnings` y `cargo test` pasan.
 - [ ] Commits con [Conventional Commits](https://www.conventionalcommits.org/es/) (`feat:`, `fix:`…), cada uno compila y pasa los tests.
 - [ ] Si cambia algo visible, actualicé el README.
-- [ ] Lo añadí al [historial de cambios](../blob/dev/CHANGELOG.md) (`CHANGELOG.md`), en «En `dev`».
+- [ ] Lo añadí al [historial de cambios](https://github.com/MephF/vestigium/blob/dev/CHANGELOG.md) (`CHANGELOG.md`), en «En `dev`».
