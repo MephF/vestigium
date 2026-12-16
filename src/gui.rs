@@ -7,12 +7,13 @@ slint::include_modules!();
 
 use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use ytm_lite::store::{self, Playlist};
 use ytm_lite::{cleanup, doctor, instance, log, queue, settings};
@@ -142,6 +143,24 @@ fn find(id: &str) -> Option<Playlist> {
 /// La cola está abierta en la ventana: solo entonces se lee entera en cada consulta.
 static QUEUE_OPEN: AtomicBool = AtomicBool::new(false);
 
+/// Títulos de la lista que suena, para la cola. Una lista grande ocupa cientos de KB en
+/// playlists.json: se vuelve a leer solo si el archivo cambió (fecha de modificación).
+type TitleCache = Option<(String, Option<std::time::SystemTime>, Arc<HashMap<String, String>>)>;
+static TITLES: Mutex<TitleCache> = Mutex::new(None);
+
+fn titles(list_id: &str) -> Arc<HashMap<String, String>> {
+    let modified = std::fs::metadata(store::config_file()).and_then(|m| m.modified()).ok();
+    let mut cache = TITLES.lock().unwrap();
+    match &*cache {
+        Some((id, at, titles)) if id == list_id && *at == modified && modified.is_some() => titles.clone(),
+        _ => {
+            let titles = Arc::new(find(list_id).map(|p| p.titles).unwrap_or_default());
+            *cache = Some((list_id.to_owned(), modified, titles.clone()));
+            titles
+        }
+    }
+}
+
 /// Estado del motor, consultado cada segundo en un hilo aparte.
 struct NowPlaying {
     list_id: String,
@@ -211,12 +230,7 @@ async fn query(paths: &instance::Paths, failed: &mut HashSet<String>) -> Option<
         Some(id) => thumbnail(&id, failed).await,
         None => None,
     };
-    let queue = if QUEUE_OPEN.load(Ordering::Relaxed) {
-        let titles = find(&list_id).map(|p| p.titles).unwrap_or_default();
-        queue::read(&mpv, &titles).await.ok()
-    } else {
-        None
-    };
+    let queue = if QUEUE_OPEN.load(Ordering::Relaxed) { queue::read(&mpv, &titles(&list_id)).await.ok() } else { None };
     Some(NowPlaying {
         list_id,
         title: title
@@ -321,6 +335,7 @@ fn close_queue(ui: &AppWindow) {
     ui.set_queue_open(false);
     ui.set_queue(ModelRc::default());
     SHOWN.with_borrow_mut(|shown| shown.queue = None);
+    *TITLES.lock().unwrap() = None;
 }
 
 fn watch_engine(ui: &AppWindow) {
