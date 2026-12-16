@@ -34,8 +34,11 @@ impl Playlist {
     }
 }
 
-/// Nombre de las carpetas de datos: `~/.config/vestigium`, `~/.cache/vestigium`…
-const DIR: &str = "vestigium";
+/// Nombre de las carpetas de datos: `~/.config/vestigium`, `~/.cache/vestigium`… (o
+/// `vestigium-officina` en la versión experimental).
+const DIR: &str = crate::ID;
+/// Las de la versión estable: de ahí copia sus listas la Officina la primera vez.
+const STABLE_DIR: &str = "vestigium";
 /// Cómo se llamaban antes de que la app se llamara Vestigium.
 const LEGACY_DIR: &str = "ytm-lite";
 
@@ -58,33 +61,41 @@ pub(crate) fn xdg_dir(var: &str, fallback: &str) -> PathBuf {
     xdg_base(var, fallback).join(DIR)
 }
 
-/// La app se llamaba ytm-lite: la primera vez que arranca como Vestigium, sus carpetas de datos
-/// pasan a las nuevas (si estas aún no existen). Devuelve las que movió.
+/// Prepara las carpetas de datos la primera vez que arranca. Devuelve las que creó.
+///
+/// - Vestigium: la app se llamaba ytm-lite, así que sus carpetas pasan a las nuevas.
+/// - Vestigium Officina: copia las listas, las preferencias y las portadas de la estable. Desde
+///   ahí cada una guarda lo suyo, y un fallo de la experimental no toca las de la estable.
+///   El registro de errores no se copia: es de cada una.
 pub fn migrate_legacy() -> Vec<PathBuf> {
-    let mut moved = Vec::new();
+    let (from, copy) = if crate::OFFICINA { (STABLE_DIR, true) } else { (LEGACY_DIR, false) };
+    let mut created = Vec::new();
     for (var, fallback) in XDG_DIRS {
+        if copy && var == "XDG_STATE_HOME" {
+            continue;
+        }
         let base = xdg_base(var, fallback);
-        match migrate_dir(&base) {
-            Ok(true) => moved.push(base.join(DIR)),
+        match migrate_dir(&base, from, DIR, copy) {
+            Ok(true) => created.push(base.join(DIR)),
             Ok(false) => {}
-            Err(e) => {
-                crate::annales::error(&format!("no se pudo pasar {LEGACY_DIR} a {DIR} en {}: {e}", base.display()))
-            }
+            Err(e) => crate::annales::error(&format!("no se pudo pasar {from} a {DIR} en {}: {e}", base.display())),
         }
     }
-    let state = xdg_dir("XDG_STATE_HOME", ".local/state");
-    for (old, new) in [("ytm-lite.log", "vestigium.log"), ("ytm-lite.log.1", "vestigium.log.1")] {
-        if state.join(old).exists() && !state.join(new).exists() {
-            let _ = std::fs::rename(state.join(old), state.join(new));
+    if !copy {
+        let state = xdg_dir("XDG_STATE_HOME", ".local/state");
+        for (old, new) in [("ytm-lite.log", "vestigium.log"), ("ytm-lite.log.1", "vestigium.log.1")] {
+            if state.join(old).exists() && !state.join(new).exists() {
+                let _ = std::fs::rename(state.join(old), state.join(new));
+            }
         }
     }
     // Las imágenes propias de las listas se guardan con su ruta completa.
     let data = xdg_base("XDG_DATA_HOME", ".local/share");
-    if moved.contains(&data.join(DIR)) {
+    if created.contains(&data.join(DIR)) || created.contains(&xdg_dir("XDG_CONFIG_HOME", ".config")) {
         let mut list = load();
         let mut changed = false;
         for p in &mut list {
-            if let Some(icon) = p.icon.as_deref().and_then(|i| relocate(i, &data.join(LEGACY_DIR), &data.join(DIR))) {
+            if let Some(icon) = p.icon.as_deref().and_then(|i| relocate(i, &data.join(from), &data.join(DIR))) {
                 p.icon = Some(icon);
                 changed = true;
             }
@@ -93,16 +104,42 @@ pub fn migrate_legacy() -> Vec<PathBuf> {
             crate::annales::error(&format!("actualizar las imágenes de las listas: {e}"));
         }
     }
-    moved
+    created
 }
 
-/// Mueve `base/ytm-lite` a `base/vestigium` si existe la primera y no la segunda.
-fn migrate_dir(base: &Path) -> std::io::Result<bool> {
-    let (old, new) = (base.join(LEGACY_DIR), base.join(DIR));
+/// Pasa `base/from` a `base/to` (moviéndola, o copiándola si `copy`) si existe la primera y no
+/// la segunda.
+fn migrate_dir(base: &Path, from: &str, to: &str, copy: bool) -> std::io::Result<bool> {
+    let (old, new) = (base.join(from), base.join(to));
     if !old.is_dir() || new.exists() {
         return Ok(false);
     }
-    std::fs::rename(&old, &new).map(|()| true)
+    if !copy {
+        return std::fs::rename(&old, &new).map(|()| true);
+    }
+    // Se copia a una carpeta temporal y se renombra al final: si la copia falla a medias, la
+    // próxima vez se intenta de nuevo en vez de quedarse con una copia incompleta.
+    let tmp = base.join(format!(".{to}.copiando"));
+    let _ = std::fs::remove_dir_all(&tmp);
+    copy_dir(&old, &tmp).and_then(|()| std::fs::rename(&tmp, &new)).map(|()| true).inspect_err(|_| {
+        let _ = std::fs::remove_dir_all(&tmp);
+    })
+}
+
+/// Copia una carpeta con todo su contenido (sin seguir enlaces simbólicos).
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let dest = to.join(entry.file_name());
+        if kind.is_dir() {
+            copy_dir(&entry.path(), &dest)?;
+        } else if kind.is_file() {
+            std::fs::copy(entry.path(), &dest)?;
+        }
+    }
+    Ok(())
 }
 
 /// `path` con `old` cambiado por `new` al principio (`None` si no empieza por `old`).
@@ -341,15 +378,35 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("ytm-lite")).unwrap();
         std::fs::write(base.join("ytm-lite/playlists.json"), "[]").unwrap();
-        assert!(migrate_dir(&base).unwrap());
+        assert!(migrate_dir(&base, "ytm-lite", "vestigium", false).unwrap());
         assert!(base.join("vestigium/playlists.json").exists());
         assert!(!base.join("ytm-lite").exists());
         // Ya migrada (o sin nada que migrar): no hace nada.
-        assert!(!migrate_dir(&base).unwrap());
+        assert!(!migrate_dir(&base, "ytm-lite", "vestigium", false).unwrap());
         // Si ya hay datos nuevos, los viejos no los pisan.
         std::fs::create_dir_all(base.join("ytm-lite")).unwrap();
-        assert!(!migrate_dir(&base).unwrap());
+        assert!(!migrate_dir(&base, "ytm-lite", "vestigium", false).unwrap());
         assert!(base.join("ytm-lite").exists());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn la_officina_copia_los_datos_de_la_estable() {
+        let base = std::env::temp_dir().join(format!("vestigium-officina-copia-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("vestigium/icons")).unwrap();
+        std::fs::write(base.join("vestigium/playlists.json"), "[]").unwrap();
+        std::fs::write(base.join("vestigium/icons/PL1.png"), "png").unwrap();
+        assert!(migrate_dir(&base, "vestigium", "vestigium-officina", true).unwrap());
+        assert_eq!(std::fs::read_to_string(base.join("vestigium-officina/icons/PL1.png")).unwrap(), "png");
+        assert!(base.join("vestigium-officina/playlists.json").exists());
+        // La estable sigue intacta, y no queda la carpeta temporal.
+        assert!(base.join("vestigium/playlists.json").exists());
+        assert!(!base.join(".vestigium-officina.copiando").exists());
+        // Una vez copiada, no se vuelve a copiar encima.
+        std::fs::write(base.join("vestigium/playlists.json"), "[1]").unwrap();
+        assert!(!migrate_dir(&base, "vestigium", "vestigium-officina", true).unwrap());
+        assert_eq!(std::fs::read_to_string(base.join("vestigium-officina/playlists.json")).unwrap(), "[]");
         std::fs::remove_dir_all(&base).unwrap();
     }
 

@@ -226,7 +226,7 @@ pub async fn run() -> bool {
     let today = &annales::timestamp()[..10];
     let recent = errors.iter().filter(|l| l.starts_with(today)).count();
     match errors.last() {
-        Some(last) => println!("  {recent} errores hoy. Último:\n  {last}\n  (vestigium log para ver más)"),
+        Some(last) => println!("  {recent} errores hoy. Último:\n  {last}\n  ({} log para ver más)", crate::ID),
         None => println!("  sin errores"),
     }
 

@@ -521,7 +521,13 @@ component CommandBox inherits VerticalLayout {
 }
 
 export component Vestigium inherits Window {
-    title: "Vestigium";
+    /// «Vestigium» o «Vestigium Officina» (la versión experimental).
+    in property <string> app-name: "Vestigium";
+    /// El lema, o «Versión experimental» en la Officina.
+    in property <string> motto: "Vestigia manent";
+    in property <bool> experimental;
+
+    title: root.app-name;
     preferred-width: 520px;
     preferred-height: 600px;
     min-width: 380px;
@@ -591,7 +597,7 @@ export component Vestigium inherits Window {
                     width: 30px;
                     height: 30px;
                     border-radius: 8px;
-                    background: Palette.accent;
+                    background: root.experimental ? #f0931f : Palette.accent;
                     Path {
                         width: 18px;
                         height: 18px;
@@ -605,16 +611,17 @@ export component Vestigium inherits Window {
                     alignment: center;
                     horizontal-stretch: 1;
                     Text {
-                        text: "Vestigium";
+                        text: root.app-name;
                         font-size: 20px;
                         font-weight: 700;
                         color: Palette.text;
                     }
                     Text {
-                        text: "Vestigia manent";
+                        text: root.motto;
                         font-size: 12px;
                         font-italic: true;
-                        color: Palette.muted;
+                        // La Officina se distingue en ámbar, como su icono.
+                        color: root.experimental ? #f5a524 : Palette.muted;
                     }
                 }
                 IconButton {

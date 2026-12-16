@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vestigium · Instalar con pacman</title>
+<meta name="description" content="Vestigia manent: tus listas de YouTube Music como una colección de vinilos. Repositorios de pacman de Vestigium.">
+<style>
+  :root { color-scheme: dark; --bg: #0f0f0f; --surface: #1b1b1b; --line: #2a2a2a; --text: #fff; --muted: #aaa; --red: #ff3d3d; --amber: #f5a524; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 56px 24px 80px; }
+  h1 { font: 700 44px/1.1 Georgia, "Times New Roman", serif; letter-spacing: .02em; margin: 0; }
+  .motto { color: var(--muted); font-style: italic; margin: 6px 0 28px; }
+  h2 { font-size: 22px; margin: 44px 0 6px; display: flex; align-items: center; gap: 10px; }
+  .dot { width: 14px; height: 14px; border-radius: 4px; background: var(--red); }
+  .officina .dot { background: var(--amber); }
+  .officina h2 span.tag { color: var(--amber); font-size: 14px; font-weight: 500; }
+  p { color: #ddd; }
+  ol { padding-left: 22px; } li { margin: 14px 0; }
+  pre { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; overflow-x: auto; margin: 8px 0; }
+  code { font: 14px/1.5 ui-monospace, "JetBrains Mono", monospace; }
+  p code, li > code { background: var(--surface); padding: 1px 6px; border-radius: 5px; }
+  a { color: var(--red); }
+  .officina a { color: var(--amber); }
+  footer { margin-top: 56px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); padding-top: 18px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Vestigium</h1>
+  <p class="motto">Vestigia manent: las huellas permanecen.</p>
+  <p>Tus listas de YouTube Music como una colección de vinilos: un reproductor ultraligero para Linux. Estos son sus repositorios de pacman, para Arch, CachyOS, Manjaro y derivadas. Se añaden una vez y las actualizaciones llegan con <code>sudo pacman -Syu</code>, como cualquier otro programa.</p>
+
+  <section>
+    <h2><span class="dot"></span>Vestigium</h2>
+    <p>La versión estable, para el día a día.</p>
+    <ol>
+      <li>Importa la clave con la que se firman los paquetes (una sola vez, sirve para las dos versiones):
+<pre><code>curl -sL https://mephf.github.io/vestigium/vestigium.asc | sudo pacman-key --add -
+sudo pacman-key --lsign-key C154B0D83291C739E385CA6C1EEE1A7FB298EEC3</code></pre></li>
+      <li>Añade esto al final de <code>/etc/pacman.conf</code>:
+<pre><code>[vestigium]
+Server = https://mephf.github.io/vestigium/estable</code></pre></li>
+      <li>Instala, y abre <b>Vestigium</b> desde el menú:
+<pre><code>sudo pacman -Syu vestigium</code></pre></li>
+    </ol>
+  </section>
+
+  <section class="officina">
+    <h2><span class="dot"></span>Vestigium Officina <span class="tag">experimental</span></h2>
+    <p><i>Officina</i> es el taller, donde se forja lo nuevo: lo último de la rama <code>dev</code>, que se actualiza con cada cambio y puede fallar. Se instala junto a la estable sin pisarla. Tiene su propio nombre, sus comandos y sus listas; la primera vez copia las de la estable.</p>
+    <ol>
+      <li>Importa la clave (el paso 1 de arriba), si aún no lo hiciste.</li>
+      <li>Añade esto al final de <code>/etc/pacman.conf</code>:
+<pre><code>[vestigium-officina]
+Server = https://mephf.github.io/vestigium/officina</code></pre></li>
+      <li>Instala, y abre <b>Vestigium Officina</b> desde el menú:
+<pre><code>sudo pacman -Syu vestigium-officina</code></pre></li>
+    </ol>
+  </section>
+
+  <footer>
+    Código, novedades y cómo colaborar: <a href="https://github.com/MephF/vestigium">github.com/MephF/vestigium</a>.
+    Software libre bajo la licencia GPL-3.0 o posterior. No está afiliado a Google ni a YouTube.
+  </footer>
+</main>
+</body>
+</html>

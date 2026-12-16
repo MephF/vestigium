@@ -1,0 +1,80 @@
+# Paquete de Arch para Vestigium Officina, la versión experimental (rama dev). Convive con
+# Vestigium: otro nombre, otros comandos y otras carpetas de datos. Uso, desde esta carpeta y
+# con la rama dev activa:
+#
+#   makepkg -si
+#
+# Compila lo que tenga commit en la rama activa del repositorio (no los cambios sin guardar).
+# La versión sale de `git describe`: 0.1.0alpha7.r5.gabc1234 es el quinto commit después del
+# tag v0.1.0-alpha.7, así que cada cambio en dev es una versión más nueva.
+
+pkgname=vestigium-officina
+pkgver=0.1.0alpha7
+pkgrel=1
+pkgdesc='Vestigium Officina: la versión experimental de Vestigium, con lo último de la rama dev'
+arch=('x86_64')
+url='https://github.com/MephF/vestigium'
+license=('GPL-3.0-or-later')
+depends=(
+  'curl'
+  'fontconfig'
+  'freetype2'
+  'glibc'
+  'hicolor-icon-theme'
+  'libgcc'
+  'libxkbcommon'
+  'mpv'
+  'wayland'
+  'yt-dlp'
+)
+makedepends=('cargo' 'git')
+# Los binarios ya salen sin símbolos (strip en Cargo.toml): un paquete -debug quedaría vacío.
+options=('!debug')
+optdepends=(
+  'deno: yt-dlp lo usa para descifrar las URL de YouTube (recomendado)'
+  'ffmpeg: recortar las imágenes personalizadas de las listas'
+  'kdialog: diálogos de la ventana (renombrar, elegir imagen, eliminar)'
+  'libnotify: notificaciones al reproducir y detener'
+)
+# Se clona la copia local (lo que tenga commit aquí), no GitHub: así compila también la CI.
+source=("vestigium::git+file://$(git -C "$startdir" rev-parse --show-toplevel)")
+sha256sums=('SKIP')
+
+# Sin esto, el binario guarda la ruta de la carpeta de compilación (código que genera Slint).
+_env() {
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$srcdir=/build"
+}
+
+pkgver() {
+  cd vestigium
+  git describe --tags --match 'v*' | sed -E 's/^v//; s/-(alpha|beta|rc)\./\1/; s/-([0-9]+)-g/.r\1.g/'
+}
+
+prepare() {
+  cd vestigium
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd vestigium
+  _env
+  cargo build --frozen --release --features officina
+}
+
+check() {
+  cd vestigium
+  _env
+  cargo test --frozen --release --lib --features officina
+}
+
+package() {
+  cd vestigium
+  install -Dm755 target/release/vestigium "$pkgdir/usr/bin/vestigium-officina"
+  install -Dm755 target/release/vestigium-gui "$pkgdir/usr/bin/vestigium-officina-gui"
+  install -Dm644 assets/vestigium-officina.desktop -t "$pkgdir/usr/share/applications/"
+  install -Dm644 assets/vestigium-officina.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps/"
+  install -Dm644 README.md -t "$pkgdir/usr/share/doc/$pkgname/"
+}

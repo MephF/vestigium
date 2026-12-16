@@ -1,5 +1,6 @@
-# Comprueba cada push y PR; con un tag v* compila el paquete, lo publica en la release y en el
-# repositorio de pacman (release `repo`).
+# Comprueba cada push y PR. Con un tag v* compila Vestigium y lo publica en su release; con cada
+# push a dev compila Vestigium Officina, la versión experimental. Después de cualquiera de los
+# dos, actualiza los repositorios de pacman en GitHub Pages (https://mephf.github.io/vestigium).
 #
 # Corre en un contenedor de Arch, igual que el equipo donde se usa: el paquete y los binarios
 # del tarball se enlazan contra las mismas bibliotecas.
@@ -39,6 +40,10 @@ jobs:
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: Tests
         run: cargo test --locked
+      - name: Clippy y tests de la Officina
+        run: |
+          cargo clippy --all-targets --locked --features officina -- -D warnings
+          cargo test --locked --lib --features officina
 
   package:
     name: Paquete de Arch y tarball
@@ -69,7 +74,7 @@ jobs:
           sudo -u builder makepkg --nodeps --nocheck --noconfirm
       - name: Armar el tarball
         run: |
-          version=$(git describe --tags)
+          version=$(git describe --tags --match 'v*')
           name="vestigium-$version-x86_64-linux"
           built=packaging/arch/src/vestigium/target/release
           mkdir -p "dist/$name/bin" "dist/$name/assets"
@@ -110,9 +115,69 @@ jobs:
             [[ $TAG == *-* ]] && prerelease=(--prerelease)
             gh release create "$TAG" --verify-tag --notes-file "$notes" --title "vestigium $TAG" "${prerelease[@]}" dist/*
           fi
-      - name: Publicar en el repositorio de pacman
-        # La clave de firma solo existe en este repositorio: en un fork este paso no corre.
-        if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'MephF/vestigium'
+
+  officina:
+    name: Vestigium Officina (experimental)
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && github.repository == 'MephF/vestigium'
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    # Si llegan varios cambios seguidos, solo se publica el último.
+    concurrency:
+      group: officina
+      cancel-in-progress: true
+    steps:
+      - name: Instalar dependencias
+        run: pacman -Syu --noconfirm --needed rust git fontconfig freetype2
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # git describe necesita los tags
+      - name: Compilar con el PKGBUILD de la Officina
+        run: |
+          useradd -m builder
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git checkout -B ci-build
+          chown -R builder "$GITHUB_WORKSPACE"
+          cd packaging/officina
+          sudo -u builder git config --global --add safe.directory '*'
+          sudo -u builder makepkg --nodeps --nocheck --noconfirm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: officina
+          path: packaging/officina/vestigium-officina-*.pkg.tar.zst
+
+  pacman:
+    name: Repositorios de pacman (GitHub Pages)
+    needs: [package, officina]
+    # Tras publicar una versión estable o una Officina nueva. La clave de firma solo existe en este
+    # repositorio: en un fork no corre.
+    if: >-
+      always() && github.event_name == 'push' && github.repository == 'MephF/vestigium' &&
+      (needs.package.result == 'success' || needs.officina.result == 'success')
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    # De una en una. Cada publicación arma los dos repositorios con lo último de cada uno, así que
+    # si una espera y otra la reemplaza, no se pierde nada.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - name: Instalar dependencias
+        run: pacman -Syu --noconfirm --needed github-cli
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: needs.officina.result == 'success'
+        with:
+          name: officina
+          path: officina-nueva
+      - name: Armar los repositorios
         env:
           FIRMA_GPG: ${{ secrets.VESTIGIUM_FIRMA_GPG }}
           GH_TOKEN: ${{ github.token }}
@@ -120,4 +185,11 @@ jobs:
         run: |
           export GNUPGHOME=$(mktemp -d)
           gpg --batch --import <<< "$FIRMA_GPG"
-          packaging/arch/publicar-repo.sh dist/vestigium-*.pkg.tar.zst
+          nueva=(officina-nueva/*.pkg.tar.zst)
+          [[ -e ${nueva[0]} ]] || nueva=()
+          packaging/arch/publicar-repo.sh site "${nueva[@]}"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

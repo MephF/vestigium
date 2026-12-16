@@ -1,6 +1,6 @@
 [package]
 name = "vestigium"
-version = "0.1.0-alpha.7"
+version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 description = "Vestigia manent: tus listas de YouTube Music como una colección de vinilos. Reproductor ultraligero con mpv y MPRIS para KDE/GNOME"
@@ -8,6 +8,11 @@ description = "Vestigia manent: tus listas de YouTube Music como una colección 
 [lib]
 name = "vestigium"
 path = "src/lib.rs"
+
+[features]
+# Compila Vestigium Officina, la versión experimental (rama dev): otro nombre, otras carpetas de
+# datos y otro reproductor MPRIS, para que conviva con la estable.
+officina = []
 
 [[bin]]
 name = "vestigium"

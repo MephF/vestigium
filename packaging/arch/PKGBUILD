@@ -7,7 +7,7 @@
 # tag v0.1.0-alpha.3 y 0.1.0alpha3.r2.gabc1234 dos commits después.
 
 pkgname=vestigium
-pkgver=0.1.0alpha7
+pkgver=0.1.0
 pkgrel=1
 pkgdesc='Vestigia manent: tus listas de YouTube Music como una colección de vinilos (mpv + MPRIS)'
 arch=('x86_64')
@@ -52,7 +52,7 @@ _env() {
 
 pkgver() {
   cd "$pkgname"
-  git describe --tags | sed -E 's/^v//; s/-(alpha|beta|rc)\./\1/; s/-([0-9]+)-g/.r\1.g/'
+  git describe --tags --match 'v*' | sed -E 's/^v//; s/-(alpha|beta|rc)\./\1/; s/-([0-9]+)-g/.r\1.g/'
 }
 
 prepare() {

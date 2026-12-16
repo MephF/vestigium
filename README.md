@@ -45,12 +45,14 @@ sudo pacman -S mpv yt-dlp libnotify ffmpeg kdialog rust
 ## Instalar (Arch, CachyOS, Manjaro…)
 
 Vestigium tiene su propio repositorio de pacman, con los paquetes firmados. Se añade una vez y
-las actualizaciones llegan con `sudo pacman -Syu`, como cualquier otro programa.
+las actualizaciones llegan con `sudo pacman -Syu`, como cualquier otro programa. Las
+instrucciones también están en <https://mephf.github.io/vestigium>, para pasárselas a quien
+quiera instalarlo.
 
 1. Importa la clave con la que se firman los paquetes:
 
    ```sh
-   curl -sL https://github.com/MephF/vestigium/releases/download/repo/vestigium.asc | sudo pacman-key --add -
+   curl -sL https://mephf.github.io/vestigium/vestigium.asc | sudo pacman-key --add -
    sudo pacman-key --lsign-key C154B0D83291C739E385CA6C1EEE1A7FB298EEC3
    ```
 
@@ -58,7 +60,7 @@ las actualizaciones llegan con `sudo pacman -Syu`, como cualquier otro programa.
 
    ```ini
    [vestigium]
-   Server = https://github.com/MephF/vestigium/releases/download/repo
+   Server = https://mephf.github.io/vestigium/estable
    ```
 
 3. Instala y abre **Vestigium** desde el menú:
@@ -70,6 +72,30 @@ las actualizaciones llegan con `sudo pacman -Syu`, como cualquier otro programa.
 La clave también está en este repositorio (`packaging/arch/vestigium.asc`). Cada release trae
 además el paquete suelto (`sudo pacman -U vestigium-*.pkg.tar.zst`).
 
+### Vestigium Officina, la versión experimental
+
+*Officina* es el taller en latín, donde se forja lo nuevo. Es Vestigium con lo último de la rama
+`dev`: se actualiza con cada cambio, así que puede fallar. Se instala junto a la estable sin
+pisarla, y se reconoce por el icono ámbar:
+
+| | Vestigium | Vestigium Officina |
+|---|---|---|
+| Sale de | `main`, en cada versión | `dev`, en cada cambio |
+| Comandos | `vestigium`, `vestigium-gui` | `vestigium-officina`, `vestigium-officina-gui` |
+| Datos | `~/.config/vestigium`… | `~/.config/vestigium-officina`… |
+| Repositorio de pacman | `[vestigium]` | `[vestigium-officina]` |
+
+La primera vez que se abre, copia las listas y preferencias de la estable. Desde ahí cada una
+guarda las suyas, así que un fallo de la experimental no toca tus listas de siempre. Para
+instalarla, con la clave ya importada (paso 1 de arriba), añade a `/etc/pacman.conf`:
+
+```ini
+[vestigium-officina]
+Server = https://mephf.github.io/vestigium/officina
+```
+
+y ejecuta `sudo pacman -Syu vestigium-officina`.
+
 ### Compilarlo tú
 
 ```sh
@@ -78,7 +104,9 @@ makepkg -si
 ```
 
 Compila lo que tenga commit en el repositorio (no los cambios sin guardar), pasa los tests y
-lo instala como paquete `vestigium`: binarios en `/usr/bin`, lanzador e icono del sistema.
+lo instala como paquete `vestigium`: binarios en `/usr/bin`, lanzador e icono del sistema. Para
+Officina, lo mismo desde `packaging/officina`, con la rama `dev` activa. Con cargo:
+`cargo build --features officina`.
 
 ### Desinstalar
 
@@ -186,6 +214,12 @@ el de por defecto si ese falla). Termina con error si algo impide reproducir. Lo
 cada sesión quedan en el registro (`vestigium log`).
 
 La ventana también avisa al abrirse si yt-dlp tiene más de 30 días o no está instalado.
+
+**Sin internet.** Si se corta la conexión mientras suena, la música se detiene donde iba (sin
+saltarse el resto de la lista), avisa con una notificación y la ventana muestra «Sin conexión a
+internet». Cuando vuelve, sigue sola desde la canción que no pudo cargar. Al darle ▶ sin
+conexión, espera unos segundos por si está volviendo (p. ej. al despertar el portátil) y, si
+no, lo dice.
 
 ### Datos que guarda y cómo limpiarlos
 
@@ -312,15 +346,20 @@ La CI (GitHub Actions, en un contenedor de Arch) revisa cada push a `main` y `de
 PKGBUILD y añade a la release el paquete de pacman, el tarball con los binarios y
 `SHA256SUMS`; si la release no existe, la crea con las notas de
 `.github/release-notes/<tag>.md` (o, si falta, con el mensaje del tag) (las versiones con guion,
-como `-alpha.3`, quedan como previas). Después firma el paquete y lo publica en el repositorio
-de pacman (`packaging/arch/publicar-repo.sh`, con la clave guardada como secreto
-`VESTIGIUM_FIRMA_GPG`). Desde la pestaña Actions se puede lanzar a mano para obtener el paquete
-sin publicar nada.
+como `-alpha.3`, quedan como previas). Con cada push a `dev` compila Vestigium Officina
+(`packaging/officina`).
+
+Después de cualquiera de las dos, actualiza los repositorios de pacman en GitHub Pages
+(<https://mephf.github.io/vestigium>, con `packaging/arch/publicar-repo.sh`): la estable en
+`estable/` y la Officina en `officina/`, firmados con la clave guardada como secreto
+`VESTIGIUM_FIRMA_GPG`. Así las releases quedan solo para las versiones. Desde la pestaña
+Actions se puede lanzar a mano para obtener el paquete sin publicar nada.
 
 ### Ramas y cómo colaborar
 
-- **`main`** es la versión estable: de ella salen las versiones que instala pacman.
-- **`dev`** es la experimental: ahí entra lo nuevo hasta que está probado.
+- **`main`** es la versión estable: de ella salen las versiones de Vestigium.
+- **`dev`** es la experimental: ahí entra lo nuevo hasta que está probado. Cada cambio en `dev`
+  se publica como Vestigium Officina.
 
 Para proponer un cambio, haz un fork, crea una rama desde `dev` y abre un PR hacia `dev`. Ningún
 PR entra sin la revisión del dueño del proyecto. Los detalles están en
