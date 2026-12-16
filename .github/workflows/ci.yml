@@ -7,7 +7,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
     tags: ['v*']
   pull_request:
   # A mano (pestaña Actions): compila el paquete y lo deja como artefacto, sin publicar nada.

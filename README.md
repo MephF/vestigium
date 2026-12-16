@@ -307,7 +307,7 @@ de cada archivo:
 
 ### CI
 
-La CI (GitHub Actions, en un contenedor de Arch) revisa cada push a `main` y cada PR:
+La CI (GitHub Actions, en un contenedor de Arch) revisa cada push a `main` y `dev`, y cada PR:
 `cargo fmt --check`, `cargo clippy -D warnings` y los tests. Al subir un tag `v*` compila el
 PKGBUILD y añade a la release el paquete de pacman, el tarball con los binarios y
 `SHA256SUMS`; si la release no existe, la crea con las notas de
@@ -316,6 +316,15 @@ como `-alpha.3`, quedan como previas). Después firma el paquete y lo publica en
 de pacman (`packaging/arch/publicar-repo.sh`, con la clave guardada como secreto
 `VESTIGIUM_FIRMA_GPG`). Desde la pestaña Actions se puede lanzar a mano para obtener el paquete
 sin publicar nada.
+
+### Ramas y cómo colaborar
+
+- **`main`** es la versión estable: de ella salen las versiones que instala pacman.
+- **`dev`** es la experimental: ahí entra lo nuevo hasta que está probado.
+
+Para proponer un cambio, haz un fork, crea una rama desde `dev` y abre un PR hacia `dev`. Ningún
+PR entra sin la revisión del dueño del proyecto. Los detalles están en
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Ideas para más adelante
 
