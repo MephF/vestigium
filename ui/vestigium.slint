@@ -593,19 +593,11 @@ export component Vestigium inherits Window {
 
             HorizontalLayout {
                 spacing: 10px;
-                Rectangle {
-                    width: 30px;
-                    height: 30px;
-                    border-radius: 8px;
-                    background: root.experimental ? #f0931f : Palette.accent;
-                    Path {
-                        width: 18px;
-                        height: 18px;
-                        viewbox-width: 24;
-                        viewbox-height: 24;
-                        commands: Icons.note;
-                        fill: white;
-                    }
+                // El icono de la app: un vinilo cuyos surcos son una huella (assets/generar-icono.py).
+                Image {
+                    width: 36px;
+                    height: 36px;
+                    source: root.experimental ? @image-url("../assets/vestigium-officina.svg") : @image-url("../assets/vestigium.svg");
                 }
                 VerticalLayout {
                     alignment: center;
