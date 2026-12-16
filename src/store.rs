@@ -115,7 +115,11 @@ pub fn fetch_info(url: &str) -> Result<Info, String> {
         return Err(friendly_error(&String::from_utf8_lossy(&out.stderr)));
     }
     let v: Value = serde_json::from_slice(&out.stdout).map_err(|e| format!("Respuesta rara de yt-dlp: {e}"))?;
+    Ok(parse_info(&v))
+}
 
+/// Lee la respuesta de `yt-dlp --flat-playlist --dump-single-json`.
+fn parse_info(v: &Value) -> Info {
     let entries = v["entries"].as_array();
     let count = v["playlist_count"].as_u64().or_else(|| entries.map(|e| e.len() as u64)).map(|c| c as u32);
     let thumbnail =
@@ -125,17 +129,30 @@ pub fn fetch_info(url: &str) -> Result<Info, String> {
                 Some(format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"))
             },
         );
-    Ok(Info {
+    // Los videos eliminados (por derechos de autor, por su autor) siguen en la lista, pero YouTube
+    // ya no da su título: se dejan fuera para no saltar a ellos. Solo si el resto sí lo tiene, por
+    // si algún día yt-dlp dejara de darlos.
+    let has_titles = entries.into_iter().flatten().any(|e| e["title"].is_string());
+    Info {
         title: v["title"].as_str().unwrap_or("Lista sin nombre").to_owned(),
-        count,
+        count: if has_titles {
+            entries.map(|e| e.iter().filter(|e| e["title"].is_string()).count() as u32).or(count)
+        } else {
+            count
+        },
         thumbnail,
-        entries: entries.into_iter().flatten().filter_map(|e| e["id"].as_str().map(str::to_owned)).collect(),
+        entries: entries
+            .into_iter()
+            .flatten()
+            .filter(|e| !has_titles || e["title"].is_string())
+            .filter_map(|e| e["id"].as_str().map(str::to_owned))
+            .collect(),
         titles: entries
             .into_iter()
             .flatten()
             .filter_map(|e| Some((e["id"].as_str()?.to_owned(), e["title"].as_str()?.to_owned())))
             .collect(),
-    })
+    }
 }
 
 fn friendly_error(stderr: &str) -> String {
@@ -144,6 +161,9 @@ fn friendly_error(stderr: &str) -> String {
         "YouTube dice que esa lista no existe. Revisa que el enlace esté completo.".into()
     } else if lower.contains("private") {
         "La lista es privada. Cámbiala a pública o no listada en YouTube Music.".into()
+    } else if lower.contains("http error 400") || lower.contains("http error 404") {
+        // YouTube responde así a un identificador de lista que no existe o está incompleto.
+        "YouTube no reconoce esa lista. Revisa que el enlace esté completo.".into()
     } else if lower.contains("unable to download") || lower.contains("network") {
         "No se pudo conectar con YouTube. Revisa tu conexión.".into()
     } else {
@@ -245,6 +265,29 @@ pub fn remove(id: &str) -> Result<Playlist, String> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn deja_fuera_los_videos_eliminados() {
+        let v = json!({"title": "L", "playlist_count": 3, "entries": [
+            {"id": "a", "title": "Uno"}, {"id": "b", "title": null}, {"id": "c", "title": "Tres"}]});
+        let info = parse_info(&v);
+        assert_eq!(info.entries, ["a", "c"]);
+        assert_eq!(info.count, Some(2));
+        // Si ninguna trae título no se descarta nada.
+        let v = json!({"title": "L", "playlist_count": 2, "entries": [{"id": "a"}, {"id": "b"}]});
+        assert_eq!(parse_info(&v).entries, ["a", "b"]);
+    }
+
+    #[test]
+    fn explica_los_errores_de_yt_dlp() {
+        let bad = "ERROR: [youtube:tab] PLxx: Unable to download API page: HTTP Error 400: Bad Request";
+        assert!(friendly_error(bad).contains("no reconoce esa lista"));
+        let offline = "ERROR: Unable to download API page: <urlopen error [Errno -3] Temporary failure>";
+        assert!(friendly_error(offline).contains("conectar"));
+    }
+
     use super::list_id;
 
     #[test]
