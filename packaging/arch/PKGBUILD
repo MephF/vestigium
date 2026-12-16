@@ -7,7 +7,7 @@
 # tag v0.1.0-alpha.3 y 0.1.0alpha3.r2.gabc1234 dos commits después.
 
 pkgname=ytm-lite
-pkgver=0.1.0alpha3
+pkgver=0.1.0alpha4
 pkgrel=1
 pkgdesc='Reproductor ultraligero de listas de YouTube Music: mpv + puente MPRIS para KDE/GNOME'
 arch=('x86_64')
