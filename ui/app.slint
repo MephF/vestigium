@@ -214,6 +214,62 @@ component PlaylistRow inherits Rectangle {
     }
 }
 
+// Comando para copiar y pegar en una terminal, con su botón «Copiar».
+component CommandBox inherits VerticalLayout {
+    in property <string> label;
+    in property <string> command;
+    in property <bool> danger;
+    property <int> state; // 0: sin copiar, 1: copiado, 2: falló
+    // Lo copia el programa (Klipper, wl-copy o xclip): en Wayland, copiar desde la ventana
+    // depende de la sesión. Devuelve si lo logró.
+    callback copy(string) -> bool;
+
+    spacing: 6px;
+    Text {
+        text: root.label;
+        color: root.danger ? Palette.error : Palette.text;
+        font-weight: 600;
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        Rectangle {
+            horizontal-stretch: 1;
+            background: #0c0c10;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: #ffffff1a;
+            HorizontalLayout {
+                padding: 10px;
+                input := TextInput {
+                    text: root.command;
+                    read-only: true;
+                    wrap: word-wrap;
+                    font-family: "monospace";
+                    font-size: 12px;
+                    color: Palette.text;
+                    selection-background-color: Palette.accent;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: root.state == 1 ? "¡Copiado!" : root.state == 2 ? "Selecciónalo" : "Copiar";
+                clicked => {
+                    if root.copy(root.command) {
+                        root.state = 1;
+                    } else {
+                        // Sin herramienta de portapapeles: se selecciona para copiarlo con Ctrl+C.
+                        input.select-all();
+                        input.focus();
+                        root.state = 2;
+                    }
+                }
+            }
+        }
+    }
+}
+
 export component AppWindow inherits Window {
     title: "YT Music Lite";
     preferred-width: 520px;
@@ -235,6 +291,11 @@ export component AppWindow inherits Window {
     in property <string> now-list;
     in property <bool> now-paused;
 
+    in-out property <bool> uninstall-open;
+    in property <string> uninstall-command;
+    in property <string> uninstall-keep-command;
+    in property <bool> uninstall-pacman;
+
     callback add(string);
     callback play(string);
     callback rename(string);
@@ -245,6 +306,10 @@ export component AppWindow inherits Window {
     callback play-pause();
     callback next();
     callback stop();
+    callback clear-cache();
+    callback purge();
+    callback show-uninstall();
+    callback copy-text(string) -> bool;
 
     VerticalLayout {
         // Encabezado: título + campo para pegar el enlace
@@ -255,7 +320,6 @@ export component AppWindow inherits Window {
 
             HorizontalLayout {
                 spacing: 10px;
-                alignment: start;
                 Rectangle {
                     width: 30px;
                     height: 30px;
@@ -276,6 +340,12 @@ export component AppWindow inherits Window {
                     font-weight: 700;
                     color: Palette.text;
                     vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                IconButton {
+                    icon: Icons.more;
+                    size: 30px;
+                    clicked => { app-menu.show(); }
                 }
             }
 
@@ -300,6 +370,38 @@ export component AppWindow inherits Window {
                 wrap: word-wrap;
                 font-size: 12px;
                 color: root.message-is-error ? Palette.error : Palette.ok;
+            }
+        }
+
+        app-menu := PopupWindow {
+            x: root.width - 226px;
+            y: 44px;
+            width: 210px;
+
+            Rectangle {
+                background: Palette.popup;
+                border-radius: 10px;
+                border-width: 1px;
+                border-color: #ffffff1a;
+                drop-shadow-blur: 16px;
+                drop-shadow-color: #00000099;
+
+                VerticalLayout {
+                    padding: 6px;
+                    MenuItem {
+                        text: "Borrar caché";
+                        clicked => { root.clear-cache(); }
+                    }
+                    MenuItem {
+                        text: "Desinstalar…";
+                        clicked => { root.show-uninstall(); }
+                    }
+                    MenuItem {
+                        text: "Borrar todos mis datos…";
+                        danger: true;
+                        clicked => { root.purge(); }
+                    }
+                }
             }
         }
 
@@ -398,6 +500,67 @@ export component AppWindow inherits Window {
                     IconButton {
                         icon: Icons.stop;
                         clicked => { root.stop(); }
+                    }
+                }
+            }
+        }
+    }
+    // Panel para desinstalar: comandos para copiar y pegar en una terminal.
+    if root.uninstall-open: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        background: #000000b3;
+
+        // Bloquea los clics a lo que hay detrás; un clic fuera del panel lo cierra.
+        TouchArea {
+            clicked => { root.uninstall-open = false; }
+        }
+
+        Rectangle {
+            x: 16px;
+            width: root.width - 32px;
+            y: (root.height - self.height) / 2;
+            height: panel.preferred-height;
+            background: Palette.surface;
+            border-radius: 14px;
+            border-width: 1px;
+            border-color: #ffffff1a;
+
+            TouchArea {}
+
+            panel := VerticalLayout {
+                padding: 18px;
+                spacing: 14px;
+
+                Text {
+                    text: "Desinstalar YT Music Lite";
+                    font-size: 17px;
+                    font-weight: 700;
+                    color: Palette.text;
+                }
+                Text {
+                    text: "Copia uno de estos comandos y pégalo en una terminal (Konsole)." + (root.uninstall-pacman ? " Te pedirá tu contraseña para quitar el paquete." : "");
+                    wrap: word-wrap;
+                    color: Palette.muted;
+                }
+                CommandBox {
+                    label: "Desinstalar y borrar mis listas y datos";
+                    command: root.uninstall-command;
+                    danger: true;
+                    copy(text) => { root.copy-text(text) }
+                }
+                CommandBox {
+                    label: "Desinstalar conservando mis listas";
+                    command: root.uninstall-keep-command;
+                    copy(text) => { root.copy-text(text) }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    Button {
+                        text: "Cerrar";
+                        clicked => { root.uninstall-open = false; }
                     }
                 }
             }

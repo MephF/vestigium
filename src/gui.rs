@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 use ytm_lite::store::{self, Playlist};
-use ytm_lite::{doctor, instance, log};
+use ytm_lite::{cleanup, doctor, instance, log};
 
 /// Nombre del .desktop de la ventana: KDE lo usa como icono del reproductor en el widget.
 const DESKTOP_ID: &str = "ytm-lite-gui";
@@ -40,6 +40,49 @@ fn run_engine<S: AsRef<OsStr>>(args: impl IntoIterator<Item = S>) {
         Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
         Err(e) => log::error(&format!("no se pudo lanzar ytm-lite: {e}")),
     }
+}
+
+/// Ejecuta el motor y espera a que termine. El error es su última línea de stderr.
+fn engine_output(args: &[&str]) -> Result<(), String> {
+    let out = Command::new(engine_path())
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("No se pudo ejecutar ytm-lite: {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    Err(stderr.lines().rfind(|l| !l.trim().is_empty()).unwrap_or("ytm-lite falló").trim().to_owned())
+}
+
+/// Copia texto al portapapeles: Klipper (KDE), wl-copy (Wayland) o xclip (X11).
+fn copy_to_clipboard(text: &str) -> bool {
+    use std::io::Write;
+    for qdbus in ["qdbus6", "qdbus"] {
+        let ok = Command::new(qdbus)
+            .args(["org.kde.klipper", "/klipper", "setClipboardContents", text])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if ok {
+            return true;
+        }
+    }
+    for (program, args) in [("wl-copy", &[][..]), ("xclip", &["-selection", "clipboard"][..])] {
+        let Ok(mut child) =
+            Command::new(program).args(args).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+        else {
+            continue;
+        };
+        let written = child.stdin.take().is_some_and(|mut stdin| stdin.write_all(text.as_bytes()).is_ok());
+        if written && child.wait().is_ok_and(|s| s.success()) {
+            return true;
+        }
+    }
+    false
 }
 
 /// Diálogo nativo de KDE. Devuelve la salida si el usuario aceptó.
@@ -319,6 +362,65 @@ fn main() -> Result<(), slint::PlatformError> {
             );
         }
     });
+
+    ui.on_clear_cache({
+        let weak = ui.as_weak();
+        move || {
+            let Some(ui) = weak.upgrade() else { return };
+            show(&ui, "Borrando la caché y descargando de nuevo las portadas…", false);
+            background(
+                &ui,
+                || engine_output(&["clear-cache"]),
+                |ui, result| {
+                    match result {
+                        Ok(()) => {
+                            show(ui, "Caché borrada: portadas y canciones de arranque preparadas de nuevo.", false)
+                        }
+                        Err(e) => show(ui, &format!("Caché borrada, pero falló al prepararla de nuevo: {e}"), true),
+                    }
+                    refresh(ui);
+                },
+            );
+        }
+    });
+
+    ui.on_purge({
+        let weak = ui.as_weak();
+        move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let question = "¿Borrar todas tus listas, portadas, imágenes y el registro de errores?\n\
+                            Se detiene la música. No se puede deshacer (no se borra nada de YouTube).";
+            background(
+                &ui,
+                move || {
+                    kdialog(&["--title", "Borrar todos mis datos", "--warningyesno", question])
+                        .map(|_| engine_output(&["purge", "--yes"]))
+                },
+                |ui, result| {
+                    match result {
+                        None => return,
+                        Some(Ok(())) => show(ui, "Se borraron todas tus listas y datos.", false),
+                        Some(Err(e)) => show(ui, &e, true),
+                    }
+                    refresh(ui);
+                },
+            );
+        }
+    });
+
+    ui.on_show_uninstall({
+        let weak = ui.as_weak();
+        move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let install = cleanup::detect_install();
+            ui.set_uninstall_pacman(matches!(install, cleanup::Install::Pacman));
+            ui.set_uninstall_command(cleanup::uninstall_command(&install).into());
+            ui.set_uninstall_keep_command(cleanup::uninstall_keep_data_command(&install).into());
+            ui.set_uninstall_open(true);
+        }
+    });
+
+    ui.on_copy_text(|text| copy_to_clipboard(&text));
 
     ui.on_prev(|| run_engine(["prev"]));
     ui.on_next(|| run_engine(["next"]));
