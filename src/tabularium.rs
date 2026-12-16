@@ -89,8 +89,13 @@ pub fn migrate_legacy() -> Vec<PathBuf> {
             }
         }
     }
-    // Las imágenes propias de las listas se guardan con su ruta completa.
+    // Restos de cuando ytm-lite se instalaba a mano: su lanzador y su icono, que ya no pinta
+    // nadie. Si no están, no pasa nada.
     let data = xdg_base("XDG_DATA_HOME", ".local/share");
+    for old in ["applications/ytm-lite.desktop", "icons/hicolor/scalable/apps/ytm-lite.svg"] {
+        let _ = std::fs::remove_file(data.join(old));
+    }
+    // Las imágenes propias de las listas se guardan con su ruta completa.
     if created.contains(&data.join(DIR)) || created.contains(&xdg_dir("XDG_CONFIG_HOME", ".config")) {
         let mut list = load();
         let mut changed = false;
