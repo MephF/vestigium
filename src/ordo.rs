@@ -18,6 +18,13 @@ pub const IDS_PROP: &str = "user-data/vestigium/ids";
 pub const JUMP_PROP: &str = "user-data/vestigium/jump";
 /// Momento (Unix, s) en que el motor detiene la música; 0 o ausente: sin temporizador.
 pub const SLEEP_PROP: &str = "user-data/vestigium/sleep-at";
+/// `true` mientras el motor espera a que vuelva internet (la cola queda detenida, no vacía).
+pub const OFFLINE_PROP: &str = "user-data/vestigium/offline";
+
+/// ¿Está el motor esperando a que vuelva internet?
+pub async fn offline(mpv: &Mpv) -> bool {
+    mpv.get(OFFLINE_PROP).await.ok().and_then(|v| v.as_bool()).unwrap_or(false)
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {

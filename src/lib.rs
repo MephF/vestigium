@@ -9,6 +9,7 @@ pub mod arbitrium;
 pub mod custos;
 pub mod lustratio;
 pub mod medicus;
+pub mod nexus;
 pub mod nuntius;
 pub mod ordo;
 pub mod organum;

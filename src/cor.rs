@@ -8,13 +8,15 @@
 
 use serde_json::{Value, json};
 use std::process::{ExitCode, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::process::Command;
 use tokio::signal::unix::{SignalKind, signal};
 use vestigium::nuntius::{self, OBSERVED, PATH, Player, Root, State};
 use vestigium::praecursor::Stream;
 use vestigium::{
-    APP, annales, arbitrium, custos, lustratio, medicus, ordo, organum, praecursor, praeludium, tabularium,
+    APP, annales, arbitrium, custos, lustratio, medicus, nexus, ordo, organum, praecursor, praeludium, tabularium,
 };
 
 const BUS_NAME: &str =
@@ -160,7 +162,14 @@ async fn main() -> ExitCode {
                 [url, flag, name] if flag == "--name" => (url, Some(name.clone())),
                 _ => return fail(&USAGE),
             };
-            tabularium::add(url, name).map(|p| println!("Guardada: {} ({})", p.name, p.id))
+            match tabularium::add(url, name) {
+                Ok(p) => {
+                    println!("Guardada: {} ({})", p.name, p.id);
+                    Ok(())
+                }
+                Err(_) if !nexus::online().await => Err(NO_CONNECTION.into()),
+                Err(e) => Err(e),
+            }
         }
         Some("list") => {
             for p in tabularium::load() {
@@ -397,6 +406,10 @@ async fn status(paths: &custos::Paths) -> Result<(), String> {
     let pos = get("playlist-pos-1").await;
     let count = get("playlist-count").await;
     println!("Lista:   {}", r.url);
+    if ordo::offline(&mpv).await {
+        println!("Estado:  sin conexión a internet; seguirá sola cuando vuelva");
+        return Ok(());
+    }
     println!("Canción: {} ({pos}/{count})", title.as_str().unwrap_or("?"));
     println!("Estado:  {}", if paused { "en pausa" } else { "sonando" });
     Ok(())
@@ -438,6 +451,15 @@ async fn play(paths: &custos::Paths, opts: Opts, toggle: bool) -> Result<(), Str
         {
             notify(&opts.icon, &opts.name, "Detenido");
             return Ok(());
+        }
+    }
+    // Sin internet, cada canción fallaría al instante. Se espera un poco por si la conexión está
+    // volviendo (p. ej. al despertar el portátil, la wifi tarda unos segundos).
+    if !nexus::online().await {
+        eprintln!("{}: sin conexión a internet; esperando hasta {} s…", vestigium::ID, START_WAIT.as_secs());
+        if !nexus::wait_online(START_WAIT).await {
+            notify("dialog-error", &opts.name, NO_CONNECTION);
+            return Err(NO_CONNECTION.into());
         }
     }
     let queue = build_queue(&opts);
@@ -490,6 +512,54 @@ async fn play(paths: &custos::Paths, opts: Opts, toggle: bool) -> Result<(), Str
     let _ = tokio::time::timeout(Duration::from_secs(3), child.wait()).await;
     custos::clear(paths);
     outcome
+}
+
+/// Mensaje cuando no hay internet.
+const NO_CONNECTION: &str = "Sin conexión a internet. Conéctate y vuelve a intentarlo.";
+/// Cuánto espera `play` a que vuelva la conexión antes de rendirse.
+const START_WAIT: Duration = Duration::from_secs(20);
+
+/// Canciones que fallaron seguidas y si el motor está esperando a que vuelva internet.
+#[derive(Clone, Default)]
+struct Offline {
+    /// Entradas de la cola que no se pudieron abrir desde la última que sonó, en orden.
+    failed: Arc<Mutex<Vec<i64>>>,
+    waiting: Arc<AtomicBool>,
+}
+
+/// Sin internet: detiene la cola (sin vaciarla) para que mpv no recorra la lista entera fallando,
+/// espera a que vuelva la conexión y sigue desde la primera canción que falló.
+async fn wait_for_network(
+    mpv: &organum::Mpv,
+    iface: &zbus::object_server::InterfaceRef<Player>,
+    prefetcher: &praecursor::Prefetcher,
+    offline: &Offline,
+    icon: &str,
+    name: &str,
+) -> Result<(), String> {
+    let resume = offline.failed.lock().unwrap().first().copied();
+    // Con idle=yes, mpv sigue abierto aunque se detenga la cola (con idle=once saldría).
+    mpv.command(json!(["set_property", "idle", "yes"])).await?;
+    mpv.command(json!(["stop", "keep-playlist"])).await?;
+    mpv.command(json!(["set_property", ordo::OFFLINE_PROP, true])).await?;
+    annales::error("sin conexión a internet: la música espera a que vuelva");
+    notify(icon, name, "Sin conexión a internet. La música seguirá sola cuando vuelva.");
+    while !nexus::online().await {
+        tokio::time::sleep(nexus::RETRY).await;
+    }
+    let playlist = mpv.get("playlist").await?;
+    let index = resume
+        .and_then(|id| playlist.as_array()?.iter().position(|it| it["id"].as_i64() == Some(id)))
+        .unwrap_or(0) as i64;
+    mpv.command(json!(["set_property", ordo::OFFLINE_PROP, false])).await?;
+    offline.failed.lock().unwrap().clear();
+    annales::error("conexión recuperada: sigue la música");
+    notify(icon, name, "Conexión recuperada: sigue la música.");
+    // Como un salto desde la cola: si la URL caducó mientras tanto, se pide otra. idle=once se
+    // restaura después: puesto con la cola detenida, mpv podría salir antes de retomarla.
+    let jumped = prefetcher.jump(mpv, iface, index).await;
+    mpv.command(json!(["set_property", "idle", "once"])).await?;
+    jumped
 }
 
 async fn run_bridge(
@@ -586,6 +656,7 @@ async fn run_bridge(
     let mut saved_volume = arbitrium::load().volume;
     // Hasta que suena la primera canción no se lanza nada más con yt-dlp: competiría con ella.
     let mut started = false;
+    let offline = Offline::default();
     loop {
         tokio::select! {
             ev = events.recv() => match ev {
@@ -593,10 +664,25 @@ async fn run_bridge(
                 // Los de `ipc_N` son clientes (la ventana, la terminal) que se desconectaron: no son fallos.
                 Some(organum::Event::Log { prefix, .. }) if prefix.starts_with("ipc") => {}
                 Some(organum::Event::Log { prefix, level, text }) => annales::error(&format!("mpv [{prefix}] {level}: {text}")),
-                // Una canción precargada que no se pudo abrir: se pide otra URL y se vuelve a ella.
+                // Una canción que no se pudo abrir. Sin internet, se espera a que vuelva; con
+                // internet, si era una precargada, se pide otra URL y se vuelve a ella.
                 Some(organum::Event::LoadFailed { entry_id }) => {
-                    let (mpv, iface, prefetcher) = (mpv.clone(), iface.clone(), prefetcher.clone());
+                    offline.failed.lock().unwrap().push(entry_id);
+                    let (mpv, iface, prefetcher, offline) = (mpv.clone(), iface.clone(), prefetcher.clone(), offline.clone());
+                    let (icon, name) = (opts.icon.clone(), opts.name.clone());
                     tokio::spawn(async move {
+                        if offline.waiting.load(Ordering::SeqCst) {
+                            return;
+                        }
+                        if !nexus::online().await {
+                            if !offline.waiting.swap(true, Ordering::SeqCst) {
+                                if let Err(e) = wait_for_network(&mpv, &iface, &prefetcher, &offline, &icon, &name).await {
+                                    annales::error(&format!("esperar la conexión: {e}"));
+                                }
+                                offline.waiting.store(false, Ordering::SeqCst);
+                            }
+                            return;
+                        }
                         if let Err(e) = prefetcher.recover(&mpv, &iface, entry_id).await {
                             annales::error(&format!("recuperar canción: {e}"));
                         }
@@ -606,6 +692,10 @@ async fn run_bridge(
                     // Precargar la siguiente al cambiar de canción, al expandirse la lista y al
                     // reanudar (tras una pausa larga la URL precargada puede estar por caducar).
                     let mut wants_prefetch = false;
+                    // Algo suena: los fallos anteriores ya no cuentan.
+                    if matches!(ev, organum::Event::PlaybackRestart) && !offline.waiting.load(Ordering::SeqCst) {
+                        offline.failed.lock().unwrap().clear();
+                    }
                     if matches!(ev, organum::Event::PlaybackRestart) && !started {
                         started = true;
                         wants_prefetch = true;

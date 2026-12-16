@@ -215,6 +215,12 @@ cada sesión quedan en el registro (`vestigium log`).
 
 La ventana también avisa al abrirse si yt-dlp tiene más de 30 días o no está instalado.
 
+**Sin internet.** Si se corta la conexión mientras suena, la música se detiene donde iba (sin
+saltarse el resto de la lista), avisa con una notificación y la ventana muestra «Sin conexión a
+internet». Cuando vuelve, sigue sola desde la canción que no pudo cargar. Al darle ▶ sin
+conexión, espera unos segundos por si está volviendo (p. ej. al despertar el portátil) y, si
+no, lo dice.
+
 ### Datos que guarda y cómo limpiarlos
 
 | Carpeta | Qué guarda |
