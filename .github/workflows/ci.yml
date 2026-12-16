@@ -24,11 +24,15 @@ defaults:
   run:
     shell: bash
 
+# La imagen de Arch se descarga de la copia de Amazon de las imágenes oficiales de Docker Hub
+# (public.ecr.aws/docker/library): es la misma imagen, con la misma huella. Docker Hub rechazó
+# durante horas las descargas desde GitHub y dejó la CI sin poder arrancar.
+
 jobs:
   check:
     name: Formato, clippy y tests
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    container: public.ecr.aws/docker/library/archlinux:base-devel
     steps:
       - name: Instalar dependencias
         run: pacman -Syu --noconfirm --needed rust git fontconfig freetype2
@@ -50,7 +54,7 @@ jobs:
     needs: check
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    container: public.ecr.aws/docker/library/archlinux:base-devel
     permissions:
       contents: write
     steps:
@@ -121,7 +125,7 @@ jobs:
     needs: check
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && github.repository == 'MephF/vestigium'
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    container: public.ecr.aws/docker/library/archlinux:base-devel
     # Si llegan varios cambios seguidos, solo se publica el último.
     concurrency:
       group: officina
@@ -155,7 +159,7 @@ jobs:
       always() && github.event_name == 'push' && github.repository == 'MephF/vestigium' &&
       (needs.package.result == 'success' || needs.officina.result == 'success')
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    container: public.ecr.aws/docker/library/archlinux:base-devel
     permissions:
       contents: read
       pages: write
