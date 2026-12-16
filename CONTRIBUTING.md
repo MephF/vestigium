@@ -50,6 +50,11 @@ ejecutar código en el repositorio sin que alguien lo mire antes.
 - **Ligero ante todo.** Vestigium tiene que poder sonar días enteros con muy poca RAM y CPU. Si
   tu cambio puede afectar a eso, cuenta en el PR cuánto consume antes y después.
 - La interfaz y los textos, en español.
+- **Diseño en un solo sitio.** Los colores, letras, espaciados y tamaños están en
+  `ui/ornatus.slint` y los iconos en `ui/signa.slint` (Material Symbols Rounded): úsalos en vez
+  de poner valores sueltos. Para ver la ventana con datos de prueba y sin sonido:
+  `cargo run --example muestra` (con `cola`, `acerca`, `desinstalar`, `vacia` u `officina`, y
+  un tamaño como `960x600`).
 - **Historial de cambios.** Si tu cambio se nota al usar la app, añádelo en
   [CHANGELOG.md](CHANGELOG.md), en «En `dev`, todavía sin versión estable». Si completa un paso
   pendiente, márcalo con 🔧.

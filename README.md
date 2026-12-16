@@ -13,6 +13,9 @@ disco. Cada lista es un disco de tu colección, y cada disco guarda la huella de
 
 El icono es un vinilo visto desde arriba cuyos surcos son las crestas de una huella dactilar.
 Lo dibuja `assets/generar-icono.py`, con la etiqueta roja en Vestigium y ámbar en Officina.
+Los títulos usan Cinzel, una letra con aire de inscripción romana, y el resto Inter; los
+iconos son Material Symbols. Las tres tienen licencia libre (OFL y Apache 2.0, en
+`ui/licencias/`) y van dentro del programa.
 
 Antes se llamaba ytm-lite: al instalar Vestigium, tus listas y preferencias pasan solas a las
 carpetas nuevas.
@@ -25,7 +28,7 @@ Lo que trajo cada versión y lo que falta por hacer está en el
 - **vestigium** (Rust, ~5–7 MB de RAM) controla mpv por IPC y lo publica en D-Bus como
   reproductor **MPRIS**. Así KDE Plasma o GNOME muestran título, artista, portada y controles,
   y funcionan las teclas multimedia.
-- **vestigium-gui** (Rust + Slint, ~21 MB solo mientras está abierta) guarda tus listas: pegas
+- **vestigium-gui** (Rust + Slint, ~28 MB solo mientras está abierta) guarda tus listas: pegas
   el enlace y toma el nombre, el número de canciones y la portada de YouTube. Al cerrarla, la
   música sigue sonando.
 
@@ -171,14 +174,24 @@ vestigium add <url> [--name <texto>] | list | remove <id>
 
 ### La ventana
 
-- **Listas**: ▶ reproduce o detiene; su menú ⋮ cambia el nombre o la imagen, o la elimina.
-- **Barra de reproducción**: portada y título de la canción, anterior, pausa, siguiente y
-  detener. Un clic en la portada o el título abre la **cola**: un clic en una canción salta a
-  ella (si aún no estaba precargada tarda 2–4 s, lo que se tarda en pedírsela a YouTube).
-- **Menú ⋮ de la barra**: volumen, «Igualar volumen» y temporizador (15, 30, 60 o 90 min);
-  la barra indica cuánto falta para que se apague. El temporizador lo lleva el motor, así que
-  funciona con la ventana cerrada.
-- **Menú ⋮ del encabezado**: borrar caché, desinstalar y borrar todos tus datos.
+Pensada para PC, al estilo de Spotify: se abre a 1200×760 y no baja de 960×600. **F11** pone y
+quita la pantalla completa (también el botón ⛶ de arriba a la derecha) y **Esc** cierra lo que
+esté abierto encima. Cada sección lleva su nombre en latín y en español debajo: *Tabularium*
+(tu colección), *Ordo* (la cola) y *Somnus* (el temporizador).
+
+- **Arriba**: el campo para pegar el enlace de una lista (clic derecho para pegar).
+- **Tabularium**: tus listas. ▶ reproduce o detiene; su menú ⋯ cambia el nombre o la imagen,
+  o la elimina.
+- **Barra inferior**: a la izquierda, portada y título de la canción; en el centro, detener,
+  anterior, pausa, siguiente y el temporizador; a la derecha, la cola, el volumen y las
+  opciones. Un clic en la portada, el título o el botón de la cola abre la **cola**: un clic en
+  una canción salta a ella (si aún no estaba precargada tarda 2–4 s, lo que se tarda en
+  pedírsela a YouTube).
+- **Opciones de la barra** (⋮) y la luna: «Igualar volumen» y temporizador (15, 30, 60 o
+  90 min); la barra indica cuánto falta para que se apague. El temporizador lo lleva el
+  motor, así que funciona con la ventana cerrada.
+- **Menú ⋮ de arriba**: borrar caché, desinstalar, borrar todos tus datos y «Acerca de», con
+  la versión y la cita de Virgilio de la que sale el nombre.
 
 ### Igualar volumen
 
@@ -344,6 +357,10 @@ de cada archivo:
 | `src/custos.rs` | *Custos*, el guardián | Una sola instancia a la vez |
 | `src/nuntius.rs` | *Nuntius*, el mensajero | MPRIS: le cuenta al escritorio qué suena |
 | `src/organum.rs` | *Organum*, el instrumento | Habla con mpv |
+| `src/nexus.rs` | *Nexus*, el lazo | Comprueba la conexión a internet |
+| `ui/ornatus.slint` | *Ornatus*, el atuendo | Colores, letras, espaciados y tamaños de la interfaz |
+| `ui/signa.slint` | *Signa*, las señales | Los iconos |
+| `ui/litterae/` | *Litterae*, las letras | Las tipografías, Cinzel e Inter |
 
 ### CI
 

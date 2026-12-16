@@ -24,11 +24,11 @@ pendiente (qué es y cómo se verifica) está en la [hoja de ruta](docs/ROADMAP.
 
 ### Fase 1: identidad y sistema de diseño
 - 🔧 1.1 Icono nuevo: un vinilo cuyos surcos forman una huella dactilar
-- ⬜ 1.1b Tipografía serif tipo inscripción romana para el logo y los títulos
-- ⬜ 1.1c Títulos de sección en latín con el español debajo, y la cita de la *Eneida* en «Acerca de»
-- ⬜ 1.2 Colores, letra, espaciados y radios definidos en un solo sitio
-- ⬜ 1.3 Escala grande para PC: ventana mínima de 960×600 y pantalla completa con F11
-- ⬜ 1.4 Un solo juego de iconos con licencia libre
+- 🔧 1.1b Tipografía serif tipo inscripción romana para el logo y los títulos
+- 🔧 1.1c Títulos de sección en latín con el español debajo, y la cita de la *Eneida* en «Acerca de»
+- 🔧 1.2 Colores, letra, espaciados y radios definidos en un solo sitio
+- 🔧 1.3 Escala grande para PC: ventana mínima de 960×600 y pantalla completa con F11
+- 🔧 1.4 Un solo juego de iconos con licencia libre
 
 ### Fase 2: disposición tipo Spotify
 - ⬜ 2.1 Guardar artista y duración de cada canción
@@ -74,6 +74,15 @@ pendiente (qué es y cómo se verifica) está en la [hoja de ruta](docs/ROADMAP.
 ## En `dev`, todavía sin versión estable
 
 - 🔧 **Icono nuevo.** Un vinilo visto desde arriba cuyos surcos son las crestas de una huella dactilar: la huella del sonido en el disco, y la tuya. Etiqueta roja en Vestigium y ámbar en Officina. Tiene una versión simplificada para 16–32 px, un filo de luz para que se vea sobre paneles oscuros, y también aparece en la cabecera de la ventana.
+- 🔧 **Aspecto de reproductor moderno, al estilo de Spotify.** Fondo negro con el panel de las listas redondeado y un velo del color de la app (rojo, o ámbar en la Officina), botones en píldora y en círculo, y el ▶ de la barra en blanco.
+- 🔧 **Pensada para PC.** Se abre a 1200×760 y no baja de 960×600, con letra de 15 px y botones de 40–48 px. La barra inferior va a todo el ancho: lo que suena a la izquierda, los controles en el centro y la cola y el volumen a la derecha.
+- 🔧 **Pantalla completa** con F11 o con su botón. Esc cierra la cola, los paneles o la pantalla completa.
+- 🔧 **Letras propias.** Cinzel, con aire de inscripción romana, para el nombre y los títulos; Inter para el resto. Van dentro del programa, así que se ven igual en cualquier equipo.
+- 🔧 **Títulos en latín** con el español debajo: *Tabularium* (tu colección), *Ordo* (la cola) y *Somnus* (el temporizador).
+- 🔧 **«Acerca de»**, en el menú ⋮, con la versión y la cita de la *Eneida* de la que sale el nombre: «Agnosco veteris vestigia flammae».
+- 🔧 **Iconos** de un solo juego, Material Symbols Rounded, con licencia libre.
+- 🔧 Los colores, letras y tamaños de la interfaz, definidos en un solo sitio.
+- 🔧 Al arrancar borra el lanzador y el icono que dejó ytm-lite si se instaló a mano.
 - 🔧 Este historial de cambios.
 
 ## Versiones publicadas
