@@ -45,12 +45,14 @@ sudo pacman -S mpv yt-dlp libnotify ffmpeg kdialog rust
 ## Instalar (Arch, CachyOS, Manjaro…)
 
 Vestigium tiene su propio repositorio de pacman, con los paquetes firmados. Se añade una vez y
-las actualizaciones llegan con `sudo pacman -Syu`, como cualquier otro programa.
+las actualizaciones llegan con `sudo pacman -Syu`, como cualquier otro programa. Las
+instrucciones también están en <https://mephf.github.io/vestigium>, para pasárselas a quien
+quiera instalarlo.
 
 1. Importa la clave con la que se firman los paquetes:
 
    ```sh
-   curl -sL https://github.com/MephF/vestigium/releases/download/repo/vestigium.asc | sudo pacman-key --add -
+   curl -sL https://mephf.github.io/vestigium/vestigium.asc | sudo pacman-key --add -
    sudo pacman-key --lsign-key C154B0D83291C739E385CA6C1EEE1A7FB298EEC3
    ```
 
@@ -58,7 +60,7 @@ las actualizaciones llegan con `sudo pacman -Syu`, como cualquier otro programa.
 
    ```ini
    [vestigium]
-   Server = https://github.com/MephF/vestigium/releases/download/repo
+   Server = https://mephf.github.io/vestigium/estable
    ```
 
 3. Instala y abre **Vestigium** desde el menú:
@@ -89,7 +91,7 @@ instalarla, con la clave ya importada (paso 1 de arriba), añade a `/etc/pacman.
 
 ```ini
 [vestigium-officina]
-Server = https://github.com/MephF/vestigium/releases/download/repo-officina
+Server = https://mephf.github.io/vestigium/officina
 ```
 
 y ejecuta `sudo pacman -Syu vestigium-officina`.
@@ -338,11 +340,14 @@ La CI (GitHub Actions, en un contenedor de Arch) revisa cada push a `main` y `de
 PKGBUILD y añade a la release el paquete de pacman, el tarball con los binarios y
 `SHA256SUMS`; si la release no existe, la crea con las notas de
 `.github/release-notes/<tag>.md` (o, si falta, con el mensaje del tag) (las versiones con guion,
-como `-alpha.3`, quedan como previas). Después firma el paquete y lo publica en el repositorio
-de pacman (`packaging/arch/publicar-repo.sh`, con la clave guardada como secreto
-`VESTIGIUM_FIRMA_GPG`). Con cada push a `dev` hace lo mismo con Vestigium Officina
-(`packaging/officina`) y la publica en `[vestigium-officina]`. Desde la pestaña Actions se puede lanzar a mano para obtener el paquete
-sin publicar nada.
+como `-alpha.3`, quedan como previas). Con cada push a `dev` compila Vestigium Officina
+(`packaging/officina`).
+
+Después de cualquiera de las dos, actualiza los repositorios de pacman en GitHub Pages
+(<https://mephf.github.io/vestigium>, con `packaging/arch/publicar-repo.sh`): la estable en
+`estable/` y la Officina en `officina/`, firmados con la clave guardada como secreto
+`VESTIGIUM_FIRMA_GPG`. Así las releases quedan solo para las versiones. Desde la pestaña
+Actions se puede lanzar a mano para obtener el paquete sin publicar nada.
 
 ### Ramas y cómo colaborar
 
