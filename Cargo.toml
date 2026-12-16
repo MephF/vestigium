@@ -1,6 +1,6 @@
 [package]
 name = "vestigium"
-version = "0.1.0-alpha.6"
+version = "0.1.0-alpha.7"
 edition = "2024"
 license = "GPL-3.0-or-later"
 description = "Vestigia manent: tus listas de YouTube Music como una colección de vinilos. Reproductor ultraligero con mpv y MPRIS para KDE/GNOME"
