@@ -230,6 +230,7 @@ async fn query(paths: &custos::Paths, failed: &mut HashSet<String>) -> Option<No
     let mpv = custos::connect(paths).await?;
     let title = mpv.get("media-title").await.ok();
     let paused = mpv.get("pause").await.ok().and_then(|v| v.as_bool()).unwrap_or(false);
+    let offline = ordo::offline(&mpv).await;
     let list_id = tabularium::list_id(&running.url).unwrap_or_default();
     let cover = match ordo::current_video_id(&mpv).await {
         Some(id) => thumbnail(&id, failed).await,
@@ -238,12 +239,11 @@ async fn query(paths: &custos::Paths, failed: &mut HashSet<String>) -> Option<No
     let queue = if QUEUE_OPEN.load(Ordering::Relaxed) { ordo::read(&mpv, &titles(&list_id)).await.ok() } else { None };
     Some(NowPlaying {
         list_id,
-        title: title
-            .as_ref()
-            .and_then(|t| t.as_str())
-            .filter(|t| !t.starts_with("http"))
-            .unwrap_or("Cargando…")
-            .to_owned(),
+        title: if offline {
+            "Sin conexión a internet".to_owned()
+        } else {
+            title.as_ref().and_then(|t| t.as_str()).filter(|t| !t.starts_with("http")).unwrap_or("Cargando…").to_owned()
+        },
         paused,
         volume: mpv.get("volume").await.ok().and_then(|v| v.as_f64()),
         sleep_min: ordo::sleep_remaining(&mpv).await.map_or(0, |s| s.div_ceil(60) as i32),
