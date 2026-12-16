@@ -92,12 +92,20 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          # Si la release ya existe (creada a mano con sus notas) solo se suben los archivos; si
-          # no, se crea con el mensaje del tag. Las versiones con guion (-alpha, -beta) son previas.
+          # Notas: .github/release-notes/<tag>.md o, si no existe, el mensaje del tag. checkout
+          # trae el tag sin su mensaje (gh pondría el del commit), así que se vuelve a pedir.
+          notes=".github/release-notes/$TAG.md"
+          if [[ ! -f $notes ]]; then
+            git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+            notes=$(mktemp)
+            git tag -l --format='%(contents:body)' "$TAG" > "$notes"
+          fi
+          # Si la release ya existe (creada a mano) solo se suben los archivos. Las versiones con
+          # guion (-alpha, -beta) son previas.
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" --clobber dist/*
           else
             prerelease=()
             [[ $TAG == *-* ]] && prerelease=(--prerelease)
-            gh release create "$TAG" --verify-tag --notes-from-tag --title "ytm-lite $TAG" "${prerelease[@]}" dist/*
+            gh release create "$TAG" --verify-tag --notes-file "$notes" --title "ytm-lite $TAG" "${prerelease[@]}" dist/*
           fi
