@@ -6,6 +6,8 @@
 
 - **`main`**: la versión estable. De aquí salen las versiones que instala pacman.
 - **`dev`**: la experimental. Aquí entra todo lo nuevo, y pasa a `main` cuando está probado.
+  Cada cambio que entra en `dev` se publica como **Vestigium Officina**, la versión
+  experimental que se instala junto a la estable. Así se prueba antes de llegar a todos.
 
 Ninguna de las dos acepta cambios directos: todo entra por un PR que revisa y aprueba el dueño
 del proyecto, y solo si la CI pasa.
@@ -26,6 +28,9 @@ del proyecto, y solo si la CI pasa.
    cargo fmt
    cargo clippy --all-targets -- -D warnings
    cargo test
+   # La Officina compila el mismo código con otro nombre: comprueba que también pasa.
+   cargo clippy --all-targets --features officina -- -D warnings
+   cargo test --lib --features officina
    ```
 
 4. Sube la rama a tu fork y abre un **PR hacia `dev`**. Rellena la plantilla: qué cambia, por
