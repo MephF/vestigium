@@ -2,6 +2,7 @@
 name = "ytm-lite"
 version = "0.1.0-alpha.6"
 edition = "2024"
+license = "GPL-3.0-or-later"
 description = "Reproductor ultraligero de listas de YouTube Music: mpv + puente MPRIS para KDE/GNOME"
 
 [lib]

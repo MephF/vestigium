@@ -258,3 +258,12 @@ obtener el paquete sin publicar nada.
 - Reordenar las listas arrastrándolas.
 - Portada cuadrada de YouTube Music en lugar de la miniatura del video.
 - Mostrar la canción siguiente en una notificación al cambiar.
+
+## Licencia
+
+GPL-3.0 o posterior (`GPL-3.0-or-later`): puedes usarlo, estudiarlo, modificarlo y compartirlo;
+las versiones modificadas que se distribuyan tienen que seguir siendo libres con la misma
+licencia. Texto completo en [`LICENSE`](LICENSE).
+
+Este proyecto no está afiliado a Google ni a YouTube, ni cuenta con su respaldo. No aloja ni
+redistribuye música: reproduce con mpv y yt-dlp lo que YouTube sirve a cada usuario.

@@ -13,7 +13,7 @@ pkgdesc='Reproductor ultraligero de listas de YouTube Music: mpv + puente MPRIS 
 arch=('x86_64')
 url='https://github.com/MephF/ytm-lite'
 # Todavía sin licencia elegida.
-license=('LicenseRef-unknown')
+license=('GPL-3.0-or-later')
 depends=(
   'curl'
   'fontconfig'
