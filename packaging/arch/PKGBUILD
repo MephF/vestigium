@@ -52,7 +52,7 @@ _env() {
 
 pkgver() {
   cd "$pkgname"
-  git describe --tags | sed -E 's/^v//; s/-(alpha|beta|rc)\./\1/; s/-([0-9]+)-g/.r\1.g/'
+  git describe --tags --match 'v*' | sed -E 's/^v//; s/-(alpha|beta|rc)\./\1/; s/-([0-9]+)-g/.r\1.g/'
 }
 
 prepare() {

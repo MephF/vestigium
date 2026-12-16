@@ -74,7 +74,7 @@ jobs:
           sudo -u builder makepkg --nodeps --nocheck --noconfirm
       - name: Armar el tarball
         run: |
-          version=$(git describe --tags)
+          version=$(git describe --tags --match 'v*')
           name="vestigium-$version-x86_64-linux"
           built=packaging/arch/src/vestigium/target/release
           mkdir -p "dist/$name/bin" "dist/$name/assets"
