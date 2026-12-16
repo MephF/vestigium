@@ -83,6 +83,10 @@ GPU, lo que ahorra decenas de MB.
 ytm-lite toggle <url> [--name <texto>] [--icon <ruta>] [--desktop <id>] [--no-shuffle] [-- <args de mpv>]
 ytm-lite play <url> ...   # reproduce, reemplazando lo que suene
 ytm-lite stop | pause | next | prev | status
+ytm-lite queue | jump <n>  # muestra la cola / salta a la canción n
+ytm-lite volume [<0-100>]  # muestra o cambia el volumen (se recuerda entre sesiones)
+ytm-lite normalize [on|off]  # igualar el volumen entre canciones (activado por defecto)
+ytm-lite sleep [<minutos>|off]  # detiene la música dentro de unos minutos
 ytm-lite log [<n>]         # últimos errores registrados
 ytm-lite doctor            # comprueba programas, versión de yt-dlp y que YouTube sirva el audio
 ytm-lite clear-cache       # borra portadas y canciones de arranque y las prepara de nuevo
@@ -92,6 +96,32 @@ ytm-lite add <url> [--name <texto>] | list | remove <id>
 ```
 
 `toggle` funciona como interruptor: si ya suena esa lista, la detiene; si suena otra, cambia.
+
+### La ventana
+
+- **Listas**: ▶ reproduce o detiene; su menú ⋮ cambia el nombre o la imagen, o la elimina.
+- **Barra de reproducción**: portada y título de la canción, anterior, pausa, siguiente y
+  detener. Un clic en la portada o el título abre la **cola**: un clic en una canción salta a
+  ella (si aún no estaba precargada tarda 2–4 s, lo que se tarda en pedírsela a YouTube).
+- **Menú ⋮ de la barra**: volumen, «Igualar volumen» y temporizador (15, 30, 60 o 90 min);
+  la barra indica cuánto falta para que se apague. El temporizador lo lleva el motor, así que
+  funciona con la ventana cerrada.
+- **Menú ⋮ del encabezado**: borrar caché, desinstalar y borrar todos tus datos.
+
+### Igualar volumen
+
+Los Tiny Desk varían mucho de volumen de un concierto a otro. mpv aplica el filtro
+`dynaudnorm`, que ajusta el volumen poco a poco (mira 7,5 s de audio) sin aplastar la dinámica
+de cada canción. Medido con seis conciertos de la lista:
+
+| | Diferencia entre el más alto y el más bajo | CPU |
+|---|---|---|
+| Sin filtro | 6,1 dB | — |
+| `dynaudnorm` (el elegido) | 1,5 dB | 0,1 % de un núcleo |
+| `loudnorm` (EBU R128) | 2,6 dB | 4,1 % de un núcleo |
+
+Se desactiva con `ytm-lite normalize off` o desde la ventana; las preferencias se guardan en
+`~/.config/ytm-lite/settings.json`.
 
 ### Lanzador de ejemplo (`~/.local/share/applications/mi-lista.desktop`)
 
@@ -123,8 +153,8 @@ La ventana también avisa al abrirse si yt-dlp tiene más de 30 días o no está
 
 | Carpeta | Qué guarda |
 |---|---|
-| `~/.config/ytm-lite/` | tus listas guardadas |
-| `~/.cache/ytm-lite/` | portadas y canciones de arranque |
+| `~/.config/ytm-lite/` | tus listas guardadas y preferencias (volumen, igualar volumen) |
+| `~/.cache/ytm-lite/` | portadas, miniaturas de canciones (como mucho 30) y canciones de arranque |
 | `~/.local/share/ytm-lite/` | imágenes personalizadas de las listas |
 | `~/.local/state/ytm-lite/` | registro de errores |
 
@@ -189,12 +219,27 @@ Prueba de resistencia (40 min, cambio de canción cada 30 s, 80 canciones):
 | Motor | 4,9 MB | 4,8 MB |
 | Errores | 0 | 0 |
 
+Igualar volumen (alpha.5, `dynaudnorm`), comparado con la alpha.4 a la vez y en las mismas
+condiciones (40 min, cambio de canción cada 30 s):
+
+| | v0.1.0-alpha.4 | v0.1.0-alpha.5 |
+|---|---|---|
+| mpv al arrancar | 75 MB | 88 MB |
+| mpv a los 40 min | 97 MB (estable desde el minuto 25) | 103 MB (estable desde el minuto 25) |
+| CPU de mpv (media) | 1,26 % de un núcleo | 1,27 % de un núcleo |
+| Motor | 7,6 MB · 0,15 s de CPU | 7,4 MB · 0,15 s de CPU |
+| Ventana | 21,8 MB | 22,5 MB |
+
+El filtro guarda unos segundos de audio para ajustar el volumen: cuesta ~6 MB fijos que no
+crecen con el tiempo, y la CPU no cambia.
+
 ## Desarrollo
 
 La CI (GitHub Actions, en un contenedor de Arch) revisa cada push a `main` y cada PR:
 `cargo fmt --check`, `cargo clippy -D warnings` y los tests. Al subir un tag `v*` compila el
 PKGBUILD y añade a la release el paquete de pacman, el tarball con los binarios y
-`SHA256SUMS`; si la release no existe, la crea con el mensaje del tag (las versiones con guion,
+`SHA256SUMS`; si la release no existe, la crea con las notas de
+`.github/release-notes/<tag>.md` (o, si falta, con el mensaje del tag) (las versiones con guion,
 como `-alpha.3`, quedan como previas). Desde la pestaña Actions se puede lanzar a mano para
 obtener el paquete sin publicar nada.
 
