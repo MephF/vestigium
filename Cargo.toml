@@ -9,6 +9,11 @@ description = "Vestigia manent: tus listas de YouTube Music como una colección 
 name = "vestigium"
 path = "src/lib.rs"
 
+[features]
+# Compila Vestigium Officina, la versión experimental (rama dev): otro nombre, otras carpetas de
+# datos y otro reproductor MPRIS, para que conviva con la estable.
+officina = []
+
 [[bin]]
 name = "vestigium"
 path = "src/cor.rs"

@@ -21,8 +21,8 @@ pub struct Running {
 pub fn runtime_dir() -> PathBuf {
     std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(format!("/tmp/vestigium-{}", unsafe { libc::getuid() })))
-        .join("vestigium")
+        .unwrap_or_else(|| PathBuf::from(format!("/tmp/{}-{}", crate::ID, unsafe { libc::getuid() })))
+        .join(crate::ID)
 }
 
 pub fn paths() -> Paths {
@@ -32,7 +32,11 @@ pub fn paths() -> Paths {
 }
 
 fn alive(pid: u32) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|comm| comm.trim() == env!("CARGO_PKG_NAME"))
+    // comm guarda solo los 15 primeros bytes del nombre («vestigium-offic»). Instalado, el motor
+    // se llama como el paquete; compilado con cargo, como el binario.
+    let comm = |name: &str| name[..name.len().min(15)].to_owned();
+    std::fs::read_to_string(format!("/proc/{pid}/comm"))
+        .is_ok_and(|c| c.trim() == comm(crate::ID) || c.trim() == comm(env!("CARGO_PKG_NAME")))
 }
 
 /// La instancia que está sonando, si la hay (ignora archivos de una instancia muerta).

@@ -12,7 +12,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -21,14 +21,17 @@ use vestigium::tabularium::{self, Playlist};
 use vestigium::{annales, arbitrium, custos, lustratio, medicus, ordo};
 
 /// Nombre del .desktop de la ventana: KDE lo usa como icono del reproductor en el widget.
-const DESKTOP_ID: &str = "vestigium";
+const DESKTOP_ID: &str = vestigium::ID;
 
+/// El motor, junto a la ventana: instalado se llama como el paquete (`vestigium-officina` en la
+/// Officina); compilado con cargo, `vestigium`.
 fn engine_path() -> PathBuf {
-    std::env::current_exe()
-        .ok()
-        .and_then(|exe| Some(exe.parent()?.join("vestigium")))
-        .filter(|p| p.exists())
-        .unwrap_or_else(|| "vestigium".into())
+    let dir = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
+    [vestigium::ID, env!("CARGO_PKG_NAME")]
+        .into_iter()
+        .filter_map(|name| Some(dir.as_ref()?.join(name)))
+        .find(|p| p.exists())
+        .unwrap_or_else(|| vestigium::ID.into())
 }
 
 /// Ejecuta el motor en su propia sesión: sobrevive al cierre de la ventana.
@@ -369,6 +372,9 @@ fn main() -> Result<(), slint::PlatformError> {
     annales::install_panic_hook();
     tabularium::migrate_legacy();
     let ui = Vestigium::new()?;
+    ui.set_app_name(vestigium::APP.into());
+    ui.set_motto(if vestigium::OFFICINA { "Versión experimental" } else { vestigium::MOTTO }.into());
+    ui.set_experimental(vestigium::OFFICINA);
     // Igual que el nombre del .desktop: así KDE muestra el icono de la app en la ventana y la barra.
     slint::set_xdg_app_id(DESKTOP_ID)?;
     refresh(&ui);

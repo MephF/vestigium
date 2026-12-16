@@ -17,9 +17,10 @@ use vestigium::{
     APP, annales, arbitrium, custos, lustratio, medicus, ordo, organum, praecursor, praeludium, tabularium,
 };
 
-const BUS_NAME: &str = "org.mpris.MediaPlayer2.vestigium";
+const BUS_NAME: &str =
+    if vestigium::OFFICINA { "org.mpris.MediaPlayer2.vestigium_officina" } else { "org.mpris.MediaPlayer2.vestigium" };
 
-const USAGE: &str = "\
+const USAGE_TEXT: &str = "\
 vestigium · Vestigia manent
 Tus listas de YouTube Music como una colección de vinilos: reproductor ultraligero
 
@@ -57,6 +58,9 @@ Opciones:
   --no-shuffle        Reproducir en orden
   -- <args de mpv>    Argumentos extra para mpv (p. ej. -- --volume=60)
 ";
+
+/// La ayuda con el nombre de este canal (`vestigium` o `vestigium-officina`).
+static USAGE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| USAGE_TEXT.replace("vestigium", vestigium::ID));
 
 #[derive(Default)]
 struct Opts {
@@ -119,7 +123,7 @@ async fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some(cmd @ ("play" | "toggle")) => match parse_opts(&args[1..]) {
             Ok(opts) => play(&paths, opts, cmd == "toggle").await,
-            Err(e) => Err(format!("{e}\n\n{USAGE}")),
+            Err(e) => Err(format!("{e}\n\n{}", *USAGE)),
         },
         Some("stop") => {
             if !custos::stop(&paths).await {
@@ -145,7 +149,7 @@ async fn main() -> ExitCode {
                 Some(mpv) => ordo::request_jump(&mpv, n - 1).await,
                 None => Err("No hay nada sonando.".into()),
             },
-            None => return fail(USAGE),
+            None => return fail(&USAGE),
         },
         Some("volume") => volume(&paths, args.get(1)).await,
         Some("normalize") => normalize(&paths, args.get(1)).await,
@@ -154,7 +158,7 @@ async fn main() -> ExitCode {
             let (url, name) = match &args[1..] {
                 [url] => (url, None),
                 [url, flag, name] if flag == "--name" => (url, Some(name.clone())),
-                _ => return fail(USAGE),
+                _ => return fail(&USAGE),
             };
             tabularium::add(url, name).map(|p| println!("Guardada: {} ({})", p.name, p.id))
         }
@@ -176,7 +180,7 @@ async fn main() -> ExitCode {
         Some("purge") => match &args[1..] {
             [] => purge(false).await,
             [flag] if flag == "--yes" => purge(true).await,
-            _ => return fail(USAGE),
+            _ => return fail(&USAGE),
         },
         Some("uninstall") => {
             uninstall();
@@ -184,13 +188,13 @@ async fn main() -> ExitCode {
         }
         Some("remove") => match args.get(1) {
             Some(id) => tabularium::remove(id).map(|p| println!("Borrada: {}", p.name)),
-            None => return fail(USAGE),
+            None => return fail(&USAGE),
         },
         Some("log") => {
             let n = match args.get(1).map(|n| n.parse::<usize>()) {
                 None => 30,
                 Some(Ok(n)) => n,
-                Some(Err(_)) => return fail(USAGE),
+                Some(Err(_)) => return fail(&USAGE),
             };
             let lines = annales::tail(n);
             if lines.is_empty() {
@@ -202,15 +206,15 @@ async fn main() -> ExitCode {
         }
         Some("doctor") => return if medicus::run().await { ExitCode::SUCCESS } else { ExitCode::FAILURE },
         Some("-h" | "--help" | "help") => {
-            print!("{USAGE}");
+            print!("{}", *USAGE);
             Ok(())
         }
-        _ => Err(USAGE.into()),
+        _ => Err(USAGE.clone()),
     };
 
     match result {
         Ok(()) => ExitCode::SUCCESS,
-        Err(e) if logged && !e.contains(USAGE) => {
+        Err(e) if logged && !e.contains(USAGE.as_str()) => {
             annales::error(&e);
             ExitCode::FAILURE
         }
@@ -264,7 +268,7 @@ async fn normalize(paths: &custos::Paths, value: Option<&String>) -> Result<(), 
         }
         Some("on") => true,
         Some("off") => false,
-        Some(_) => return Err(USAGE.into()),
+        Some(_) => return Err(USAGE.clone()),
     };
     arbitrium::update(|s| s.normalize = on)?;
     if let Some(mpv) = custos::connect(paths).await {
@@ -288,7 +292,7 @@ async fn sleep_timer(paths: &custos::Paths, value: Option<&String>) -> Result<()
             return Ok(());
         }
         Some("off") => None,
-        Some(m) => Some(m.parse::<u64>().ok().filter(|&m| (1..=24 * 60).contains(&m)).ok_or(USAGE)?),
+        Some(m) => Some(m.parse::<u64>().ok().filter(|&m| (1..=24 * 60).contains(&m)).ok_or(USAGE.as_str())?),
     };
     ordo::set_sleep(&mpv, minutes).await?;
     match minutes {
@@ -331,14 +335,14 @@ fn print_data_dirs() {
 
 async fn purge(confirmed: bool) -> Result<(), String> {
     if lustratio::existing_dirs().is_empty() {
-        println!("No hay datos de vestigium que borrar.");
+        println!("No hay datos de {} que borrar.", vestigium::ID);
         return Ok(());
     }
     if !confirmed {
         println!("Se borrarán estas carpetas (tus listas guardadas no se pueden recuperar):");
         print_data_dirs();
         if unsafe { libc::isatty(0) } == 0 {
-            return Err("Sin terminal para confirmar: usa vestigium purge --yes".into());
+            return Err(format!("Sin terminal para confirmar: usa {} purge --yes", vestigium::ID));
         }
         print!("\n¿Borrar todo? Escribe «si» para confirmar: ");
         use std::io::Write;
@@ -364,12 +368,12 @@ fn uninstall() {
         lustratio::Install::Pacman => "luego quita el paquete con pacman (pide tu contraseña)",
         lustratio::Install::Manual(_) => "luego borra los archivos del programa",
     };
-    println!("Para desinstalar Vestigium, copia y pega en una terminal:\n");
+    println!("Para desinstalar {APP}, copia y pega en una terminal:\n");
     println!("  {}\n", lustratio::uninstall_command(&install));
     println!("Primero detiene la música y borra tus listas y datos; {how}.\n");
     println!("Para quitar solo el programa y conservar tus listas:\n");
     println!("  {}\n", lustratio::uninstall_keep_data_command(&install));
-    println!("Carpetas de datos de vestigium:");
+    println!("Carpetas de datos de {}:", vestigium::ID);
     print_data_dirs();
 }
 

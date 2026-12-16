@@ -20,7 +20,7 @@ fn program() -> String {
         .next()
         .map(PathBuf::from)
         .and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned()))
-        .unwrap_or_else(|| "vestigium".into())
+        .unwrap_or_else(|| crate::ID.into())
 }
 
 /// Fecha y hora local, `AAAA-MM-DD HH:MM:SS`.

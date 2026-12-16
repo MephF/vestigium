@@ -44,8 +44,8 @@ pub fn purge() -> Result<Vec<PathBuf>, String> {
 
 fn remove_dir(dir: &Path) -> Result<(), String> {
     // Por si una variable XDG mal puesta apuntara a algo que no es de vestigium.
-    if dir.file_name().is_none_or(|name| name != "vestigium") {
-        return Err(format!("No se borra {}: no es una carpeta de vestigium", dir.display()));
+    if dir.file_name().is_none_or(|name| name != crate::ID) {
+        return Err(format!("No se borra {}: no es una carpeta de {}", dir.display(), crate::ID));
     }
     match std::fs::remove_dir_all(dir) {
         Ok(()) => Ok(()),
@@ -65,7 +65,7 @@ pub enum Install {
 pub fn detect_install() -> Install {
     let exe = std::env::current_exe().ok();
     let owned = std::process::Command::new("pacman")
-        .args(["-Qqo", "/usr/bin/vestigium"])
+        .args(["-Qqo", &format!("/usr/bin/{}", crate::ID)])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()
@@ -78,10 +78,10 @@ pub fn detect_install() -> Install {
     let share = tabularium::xdg_dir("XDG_DATA_HOME", ".local/share");
     let share = share.parent().map(Path::to_path_buf).unwrap_or_default();
     Install::Manual(vec![
-        bin.join("vestigium"),
-        bin.join("vestigium-gui"),
-        share.join("applications/vestigium.desktop"),
-        share.join("icons/hicolor/scalable/apps/vestigium.svg"),
+        bin.join(crate::ID),
+        bin.join(crate::GUI),
+        share.join(format!("applications/{}.desktop", crate::ID)),
+        share.join(format!("icons/hicolor/scalable/apps/{}.svg", crate::ID)),
     ])
 }
 
@@ -98,7 +98,7 @@ fn sh_quote(path: &Path) -> String {
 /// Comando para pegar en una terminal: borra los datos y quita el programa.
 pub fn uninstall_command(install: &Install) -> String {
     match install {
-        Install::Pacman => "vestigium purge --yes && sudo pacman -R vestigium".into(),
+        Install::Pacman => format!("{id} purge --yes && sudo pacman -R {id}", id = crate::ID),
         Install::Manual(files) => {
             let files: Vec<String> = files.iter().map(|f| sh_quote(f)).collect();
             format!("{} purge --yes && rm -f {}", files[0], files.join(" "))
@@ -109,7 +109,7 @@ pub fn uninstall_command(install: &Install) -> String {
 /// Lo mismo, pero conservando las listas y demás datos.
 pub fn uninstall_keep_data_command(install: &Install) -> String {
     match install {
-        Install::Pacman => "sudo pacman -R vestigium".into(),
+        Install::Pacman => format!("sudo pacman -R {}", crate::ID),
         Install::Manual(files) => {
             format!("rm -f {}", files.iter().map(|f| sh_quote(f)).collect::<Vec<_>>().join(" "))
         }
@@ -129,7 +129,10 @@ mod tests {
 
     #[test]
     fn comando_de_desinstalar() {
-        assert_eq!(uninstall_command(&Install::Pacman), "vestigium purge --yes && sudo pacman -R vestigium");
+        // En la Officina, el paquete y el comando se llaman vestigium-officina.
+        let id = crate::ID;
+        assert_eq!(uninstall_command(&Install::Pacman), format!("{id} purge --yes && sudo pacman -R {id}"));
+        assert_eq!(uninstall_keep_data_command(&Install::Pacman), format!("sudo pacman -R {id}"));
         let manual = Install::Manual(vec!["/opt/b/vestigium".into(), "/opt/b/vestigium-gui".into()]);
         assert_eq!(
             uninstall_command(&manual),
@@ -141,6 +144,9 @@ mod tests {
     #[test]
     fn solo_borra_carpetas_de_vestigium() {
         assert!(remove_dir(Path::new("/home/ana/.config")).is_err());
-        assert!(remove_dir(Path::new("/nonexistent-vestigium-test/vestigium")).is_ok());
+        assert!(remove_dir(&Path::new("/nonexistent-vestigium-test").join(crate::ID)).is_ok());
+        // Cada versión solo borra sus propias carpetas: la estable no toca las de la Officina, ni al revés.
+        let other = if crate::OFFICINA { "vestigium" } else { "vestigium-officina" };
+        assert!(remove_dir(&Path::new("/nonexistent-vestigium-test").join(other)).is_err());
     }
 }

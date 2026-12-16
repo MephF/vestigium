@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Vestigium Officina
+GenericName=Reproductor de música (experimental)
+Comment=La versión experimental de Vestigium: lo último de la rama dev, para probarlo
+Exec=vestigium-officina-gui
+Icon=vestigium-officina
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=youtube;music;playlist;mpv;vinilo;vinyl;vestigium;experimental;dev;
+StartupWMClass=vestigium-officina
