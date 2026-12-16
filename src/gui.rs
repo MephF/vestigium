@@ -592,3 +592,213 @@ fn main() -> Result<(), slint::PlatformError> {
 
     ui.run()
 }
+
+/// Tests de clics: la ventana se crea con el backend de pruebas de Slint (sin pantalla) y se
+/// hace clic en el centro de cada botón, como lo haría el ratón.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use i_slint_backend_testing::ElementHandle;
+    use slint::platform::PointerEventButton;
+    use std::rc::Rc;
+
+    type Calls = Rc<RefCell<Vec<String>>>;
+
+    fn playlist(id: &str, name: &str, custom_icon: bool) -> PlaylistItem {
+        PlaylistItem {
+            id: id.into(),
+            name: name.into(),
+            subtitle: "40 canciones".into(),
+            has_cover: false,
+            cover: Image::default(),
+            custom_icon,
+            playing: false,
+        }
+    }
+
+    /// Ventana con dos listas y la barra de reproducción, sin motor detrás: cada acción
+    /// solo se anota en `calls`.
+    fn window(calls: &Calls) -> AppWindow {
+        let ui = AppWindow::new().unwrap();
+        ui.window().set_size(slint::LogicalSize::new(520.0, 600.0));
+        ui.set_playlists(ModelRc::new(VecModel::from(vec![
+            playlist("PL1", "Tiny Desk", false),
+            playlist("PL2", "Mi lista", true),
+        ])));
+        ui.set_now_active(true);
+        ui.set_now_title("Canción de prueba".into());
+        ui.set_now_list("Tiny Desk".into());
+        ui.set_queue(ModelRc::new(VecModel::from(vec![
+            QueueItem { title: "Primera".into(), current: false },
+            QueueItem { title: "Segunda".into(), current: true },
+            QueueItem { title: "Tercera".into(), current: false },
+        ])));
+
+        macro_rules! record {
+            ($on:ident, $name:literal) => {{
+                let calls = calls.clone();
+                ui.$on(move || calls.borrow_mut().push($name.into()));
+            }};
+            ($on:ident, $name:literal, $arg:ident) => {{
+                let calls = calls.clone();
+                ui.$on(move |$arg| calls.borrow_mut().push(format!("{} {}", $name, $arg)));
+            }};
+        }
+        record!(on_add, "add", url);
+        record!(on_play, "play", id);
+        record!(on_rename, "rename", id);
+        record!(on_change_image, "change-image", id);
+        record!(on_reset_image, "reset-image", id);
+        record!(on_remove, "remove", id);
+        record!(on_prev, "prev");
+        record!(on_next, "next");
+        record!(on_play_pause, "play-pause");
+        record!(on_stop, "stop");
+        record!(on_clear_cache, "clear-cache");
+        record!(on_purge, "purge");
+        record!(on_jump, "jump", index);
+        record!(on_set_sleep, "sleep", minutes);
+        record!(on_set_normalize, "normalize", on);
+        // Como en main(): abrir y cerrar paneles cambia lo que se ve.
+        {
+            let (calls, weak) = (calls.clone(), ui.as_weak());
+            ui.on_open_queue(move || {
+                calls.borrow_mut().push("open-queue".into());
+                weak.unwrap().set_queue_open(true);
+            });
+        }
+        {
+            let (calls, weak) = (calls.clone(), ui.as_weak());
+            ui.on_close_queue(move || {
+                calls.borrow_mut().push("close-queue".into());
+                weak.unwrap().set_queue_open(false);
+            });
+        }
+        {
+            let (calls, weak) = (calls.clone(), ui.as_weak());
+            ui.on_show_uninstall(move || {
+                calls.borrow_mut().push("show-uninstall".into());
+                let ui = weak.unwrap();
+                ui.set_uninstall_command("ytm-lite purge --yes && sudo pacman -R ytm-lite".into());
+                ui.set_uninstall_keep_command("sudo pacman -R ytm-lite".into());
+                ui.set_uninstall_open(true);
+            });
+        }
+        {
+            let calls = calls.clone();
+            ui.on_copy_text(move |text| {
+                calls.borrow_mut().push(format!("copy {text}"));
+                true
+            });
+        }
+        ui.show().unwrap();
+        ui
+    }
+
+    fn find(ui: &AppWindow, label: &str) -> ElementHandle {
+        ElementHandle::find_by_accessible_label(ui, label).next().unwrap_or_else(|| panic!("no se ve «{label}»"))
+    }
+
+    fn visible(ui: &AppWindow, label: &str) -> bool {
+        ElementHandle::find_by_accessible_label(ui, label).any(|e| e.size().height > 0.0)
+    }
+
+    async fn click(ui: &AppWindow, label: &str) {
+        find(ui, label).single_click(PointerEventButton::Left).await;
+    }
+
+    /// Comprueba que desde el último `expect` se registraron exactamente estas acciones.
+    fn expect(calls: &Calls, step: &str, wanted: &[&str]) {
+        let got = std::mem::take(&mut *calls.borrow_mut());
+        assert_eq!(got, wanted, "{step}");
+    }
+
+    async fn run_all() {
+        let calls = Calls::default();
+        let ui = window(&calls);
+
+        // Listas: reproducir y su menú ⋮.
+        click(&ui, "Reproducir Tiny Desk").await;
+        expect(&calls, "▶ de la lista", &["play PL1"]);
+        click(&ui, "Opciones de Tiny Desk").await;
+        assert!(!visible(&ui, "Usar portada de YouTube"), "sin imagen propia no se ofrece volver a la portada");
+        click(&ui, "Cambiar nombre…").await;
+        expect(&calls, "menú ⋮ → Cambiar nombre", &["rename PL1"]);
+        click(&ui, "Opciones de Mi lista").await;
+        click(&ui, "Usar portada de YouTube").await;
+        expect(&calls, "menú ⋮ → Usar portada", &["reset-image PL2"]);
+        click(&ui, "Opciones de Mi lista").await;
+        click(&ui, "Cambiar imagen…").await;
+        click(&ui, "Opciones de Tiny Desk").await;
+        click(&ui, "Eliminar").await;
+        expect(&calls, "menú ⋮ → imagen y eliminar", &["change-image PL2", "remove PL1"]);
+
+        // Añadir una lista.
+        ui.set_url_text("https://music.youtube.com/playlist?list=PLX".into());
+        click(&ui, "Añadir").await;
+        expect(&calls, "Añadir", &["add https://music.youtube.com/playlist?list=PLX"]);
+
+        // Barra de reproducción.
+        for (label, call) in [("Anterior", "prev"), ("Pausa", "play-pause"), ("Siguiente", "next"), ("Detener", "stop")]
+        {
+            click(&ui, label).await;
+            expect(&calls, label, &[call]);
+        }
+
+        // Cola: se abre desde la portada/título, un clic salta y la ✕ la cierra.
+        click(&ui, "Ver cola").await;
+        expect(&calls, "abrir la cola", &["open-queue"]);
+        click(&ui, "Tercera").await;
+        expect(&calls, "clic en la tercera canción", &["jump 2"]);
+        click(&ui, "Cerrar cola").await;
+        expect(&calls, "cerrar la cola", &["close-queue"]);
+        assert!(!visible(&ui, "Tercera"), "la cola sigue a la vista");
+
+        // Opciones de reproducción: temporizador e igualar volumen.
+        click(&ui, "Opciones de reproducción").await;
+        assert!(!visible(&ui, "Quitar temporizador"), "sin temporizador no hay nada que quitar");
+        click(&ui, "30 min").await;
+        expect(&calls, "temporizador 30 min", &["sleep 30"]);
+        ui.set_sleep_min(29);
+        click(&ui, "Opciones de reproducción").await;
+        click(&ui, "Igualar volumen").await;
+        expect(&calls, "desmarcar igualar volumen", &["normalize false"]);
+        assert!(!ui.get_normalize());
+        click(&ui, "Quitar temporizador").await;
+        expect(&calls, "quitar temporizador", &["sleep 0"]);
+        click(&ui, "Opciones de reproducción").await;
+        click(&ui, "Ver cola").await;
+        expect(&calls, "menú → Ver cola", &["open-queue"]);
+        click(&ui, "Cerrar cola").await;
+        let _ = std::mem::take(&mut *calls.borrow_mut());
+
+        // Menú ⋮ del encabezado.
+        click(&ui, "Menú").await;
+        click(&ui, "Borrar caché").await;
+        expect(&calls, "Borrar caché", &["clear-cache"]);
+        click(&ui, "Menú").await;
+        click(&ui, "Borrar todos mis datos…").await;
+        expect(&calls, "Borrar todos mis datos", &["purge"]);
+
+        // Desinstalar: el panel muestra los comandos y Copiar los copia.
+        click(&ui, "Menú").await;
+        click(&ui, "Desinstalar…").await;
+        expect(&calls, "Desinstalar…", &["show-uninstall"]);
+        click(&ui, "Copiar").await;
+        expect(&calls, "Copiar", &["copy ytm-lite purge --yes && sudo pacman -R ytm-lite"]);
+        assert!(visible(&ui, "¡Copiado!"), "el botón no confirma que copió");
+        click(&ui, "Cerrar").await;
+        assert!(!ui.get_uninstall_open(), "Cerrar no cerró el panel");
+    }
+
+    #[test]
+    fn clics_en_la_ventana() {
+        i_slint_backend_testing::init_integration_test_with_system_time();
+        slint::spawn_local(async {
+            run_all().await;
+            slint::quit_event_loop().unwrap();
+        })
+        .unwrap();
+        slint::run_event_loop().unwrap();
+    }
+}

@@ -25,6 +25,10 @@ tokio = { version = "1", features = ["rt", "macros", "net", "io-util", "process"
 serde_json = "1"
 libc = "0.2"
 
+[dev-dependencies]
+# Tests de clics de la ventana (misma versión exacta que slint).
+i-slint-backend-testing = "=1.19.1"
+
 [build-dependencies]
 slint-build = "1.19"
 
