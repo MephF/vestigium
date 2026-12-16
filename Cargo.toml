@@ -1,6 +1,6 @@
 [package]
 name = "ytm-lite"
-version = "0.1.0-alpha.4"
+version = "0.1.0-alpha.5"
 edition = "2024"
 description = "Reproductor ultraligero de listas de YouTube Music: mpv + puente MPRIS para KDE/GNOME"
 
