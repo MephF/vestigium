@@ -614,12 +614,37 @@ component CommandBox inherits VerticalLayout {
     }
 }
 
+// Título de sección: el nombre en latín, con letra de inscripción romana, y debajo en español
+// para que nadie se pierda. `small`: la versión de los diálogos.
+component SectionTitle inherits VerticalLayout {
+    in property <string> latin;
+    in property <string> spanish;
+    in property <bool> small;
+
+    spacing: root.small ? 0 : Space.xxs;
+    Text {
+        text: root.latin;
+        font-family: Fonts.display;
+        font-size: root.small ? Fonts.xl : Fonts.display-size;
+        font-weight: Fonts.bold;
+        color: Palette.text;
+    }
+    Text {
+        text: root.spanish;
+        color: Palette.muted;
+        font-size: root.small ? Fonts.sm : Fonts.base;
+    }
+}
+
 export component Vestigium inherits Window {
     /// «Vestigium» o «Vestigium Officina» (la versión experimental).
     in property <string> app-name: "Vestigium";
     /// El lema, o «Versión experimental» en la Officina.
     in property <string> motto: "Vestigia manent";
     in property <bool> experimental;
+    /// Versión, como la muestra pacman (p. ej. 0.1.0 o 0.1.0.r7.gec7ad87).
+    in property <string> version;
+    in-out property <bool> about-open;
 
     title: root.app-name;
     // Pensada para PC: cabe en una pantalla de 1366×768 y crece hasta pantalla completa (F11).
@@ -696,6 +721,10 @@ export component Vestigium inherits Window {
             if event.text == Key.Escape {
                 if root.uninstall-open {
                     root.uninstall-open = false;
+                    return accept;
+                }
+                if root.about-open {
+                    root.about-open = false;
                     return accept;
                 }
                 if root.queue-open {
@@ -823,21 +852,12 @@ export component Vestigium inherits Window {
                     padding-bottom: 0;
                     spacing: Space.md;
 
-                    // Cabecera de la sección.
-                    VerticalLayout {
+                    // Cabecera de la sección: su nombre en latín, y en español debajo.
+                    SectionTitle {
                         padding-left: Space.xs;
                         padding-top: Space.xs;
-                        spacing: Space.xxs;
-                        Text {
-                            text: "Tu colección";
-                            font-size: 32px;
-                            font-weight: Fonts.bold;
-                            color: Palette.text;
-                        }
-                        Text {
-                            text: root.playlists.length == 1 ? "1 lista" : root.playlists.length + " listas";
-                            color: Palette.muted;
-                        }
+                        latin: "Tabularium";
+                        spanish: "Tu colección · " + (root.playlists.length == 1 ? "1 lista" : root.playlists.length + " listas");
                     }
 
                     if root.message != "": Text {
@@ -1062,6 +1082,12 @@ export component Vestigium inherits Window {
                     danger: true;
                     clicked => { root.purge(); }
                 }
+                Rectangle { height: 1px; background: Palette.line; }
+                MenuItem {
+                    text: "Acerca de " + root.app-name;
+                    icon: Icons.info;
+                    clicked => { root.about-open = true; }
+                }
             }
         }
     }
@@ -1098,13 +1124,16 @@ export component Vestigium inherits Window {
                 HorizontalLayout {
                     padding-left: Space.sm;
                     spacing: Space.xs;
-                    Icon {
-                        source: Icons.sleep;
-                        size: 18px;
-                        color: root.sleep-min > 0 ? Palette.accent : Palette.muted;
+                    Text {
+                        text: "Somnus";
+                        font-family: Fonts.display;
+                        font-size: Fonts.md;
+                        font-weight: Fonts.bold;
+                        color: Palette.text;
+                        vertical-alignment: center;
                     }
                     Text {
-                        text: root.sleep-min > 0 ? "Se apaga en " + root.sleep-min + " min" : "Apagar la música en";
+                        text: root.sleep-min > 0 ? "se apaga en " + root.sleep-min + " min" : "apagar la música en";
                         color: root.sleep-min > 0 ? Palette.accent : Palette.muted;
                         font-size: Fonts.sm;
                         vertical-alignment: center;
@@ -1192,13 +1221,11 @@ export component Vestigium inherits Window {
 
                 HorizontalLayout {
                     padding-left: Space.xs;
-                    Text {
-                        text: root.queue.length > 0 ? "Cola · " + root.queue.length + " canciones" : "Cola";
-                        font-size: Fonts.xl;
-                        font-weight: Fonts.bold;
-                        color: Palette.text;
-                        vertical-alignment: center;
+                    SectionTitle {
                         horizontal-stretch: 1;
+                        small: true;
+                        latin: "Ordo";
+                        spanish: "La cola" + (root.queue.length > 0 ? " · " + root.queue.length + " canciones" : "");
                     }
                     IconButton {
                         icon: Icons.close;
@@ -1284,6 +1311,140 @@ export component Vestigium inherits Window {
                     PillButton {
                         text: "Cerrar";
                         clicked => { root.uninstall-open = false; }
+                    }
+                }
+            }
+        }
+    }
+
+    // «Acerca de»: el nombre, la versión y la cita de la Eneida de la que sale el nombre.
+    if root.about-open: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        background: Palette.scrim;
+
+        TouchArea {
+            clicked => { root.about-open = false; }
+        }
+
+        Rectangle {
+            width: min(560px, root.width - 2 * Space.lg);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            height: about.preferred-height;
+            background: Palette.surface;
+            border-radius: Radius.xl;
+            border-width: 1px;
+            border-color: Palette.line;
+            drop-shadow-blur: Shadow.blur;
+            drop-shadow-color: Shadow.color;
+            clip: true;
+
+            Rectangle {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: 200px;
+                background: @linear-gradient(180deg, root.tint.with-alpha(0.25) 0%, root.tint.with-alpha(0) 100%);
+            }
+
+            TouchArea {}
+
+            about := VerticalLayout {
+                padding: Space.xl;
+                spacing: Space.md;
+
+                HorizontalLayout {
+                    alignment: center;
+                    Image {
+                        width: 120px;
+                        height: 120px;
+                        source: root.experimental ? @image-url("../assets/vestigium-officina.svg") : @image-url("../assets/vestigium.svg");
+                    }
+                }
+                VerticalLayout {
+                    spacing: Space.xxs;
+                    Text {
+                        text: root.app-name;
+                        font-family: Fonts.display;
+                        font-size: 34px;
+                        font-weight: Fonts.bold;
+                        color: Palette.text;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: root.motto;
+                        font-italic: true;
+                        color: root.experimental ? Palette.officina : Palette.muted;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: "Versión " + root.version;
+                        font-size: Fonts.sm;
+                        color: Palette.subtle;
+                        horizontal-alignment: center;
+                    }
+                }
+
+                Rectangle { height: 1px; background: Palette.line; }
+
+                VerticalLayout {
+                    spacing: Space.xxs;
+                    Text {
+                        text: "«Agnosco veteris vestigia flammae»";
+                        font-family: Fonts.display;
+                        font-size: Fonts.lg;
+                        color: Palette.text;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: "Reconozco las huellas de la antigua llama.";
+                        font-italic: true;
+                        color: Palette.muted;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: "Virgilio, Eneida, IV, 23";
+                        font-size: Fonts.xs;
+                        color: Palette.subtle;
+                        horizontal-alignment: center;
+                    }
+                }
+
+                Rectangle { height: 1px; background: Palette.line; }
+
+                VerticalLayout {
+                    spacing: Space.xxs;
+                    Text {
+                        text: "Un reproductor ligero para tus listas de YouTube Music.";
+                        color: Palette.text;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: "Software libre, con licencia GPL-3.0 · github.com/MephF/vestigium";
+                        font-size: Fonts.sm;
+                        color: Palette.muted;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: "Letras Cinzel e Inter (OFL) · Iconos Material Symbols (Apache 2.0)";
+                        font-size: Fonts.xs;
+                        color: Palette.subtle;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: center;
+                    PillButton {
+                        text: "Cerrar";
+                        clicked => { root.about-open = false; }
                     }
                 }
             }

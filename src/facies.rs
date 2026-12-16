@@ -375,6 +375,7 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_app_name(vestigium::APP.into());
     ui.set_motto(if vestigium::OFFICINA { "Versión experimental" } else { vestigium::MOTTO }.into());
     ui.set_experimental(vestigium::OFFICINA);
+    ui.set_version(env!("VESTIGIUM_VERSION").into());
     // Igual que el nombre del .desktop: así KDE muestra el icono de la app en la ventana y la barra.
     slint::set_xdg_app_id(DESKTOP_ID)?;
     refresh(&ui);
@@ -855,6 +856,17 @@ mod tests {
         assert!(visible(&ui, "¡Copiado!"), "el botón no confirma que copió");
         click(&ui, "Cerrar").await;
         assert!(!ui.get_uninstall_open(), "Cerrar no cerró el panel");
+
+        // «Acerca de»: la cita de la Eneida; se cierra con su botón o con Esc.
+        click(&ui, "Menú").await;
+        click(&ui, "Acerca de Vestigium").await;
+        assert!(visible(&ui, "«Agnosco veteris vestigia flammae»"), "falta la cita en «Acerca de»");
+        click(&ui, "Cerrar").await;
+        assert!(!ui.get_about_open(), "Cerrar no cerró «Acerca de»");
+        click(&ui, "Menú").await;
+        click(&ui, "Acerca de Vestigium").await;
+        key(&ui, Key::Escape);
+        assert!(!ui.get_about_open(), "Esc no cerró «Acerca de»");
     }
 
     #[test]

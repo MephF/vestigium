@@ -81,6 +81,10 @@ fn main() {
         ui.set_queue(ModelRc::new(VecModel::from(items)));
         ui.set_queue_open(true);
     }
+    ui.set_version(env!("VESTIGIUM_VERSION").into());
+    if mode == "acerca" {
+        ui.set_about_open(true);
+    }
     if mode == "desinstalar" {
         ui.set_uninstall_command("vestigium purge --yes && sudo pacman -R vestigium".into());
         ui.set_uninstall_keep_command("sudo pacman -R vestigium".into());
