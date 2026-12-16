@@ -29,6 +29,8 @@ depends=(
 makedepends=('cargo' 'git')
 # Los binarios ya salen sin símbolos (strip en Cargo.toml): un paquete -debug quedaría vacío.
 options=('!debug')
+# Mensajes al instalar y al desinstalar (qué carpetas de datos quedan).
+install=ytm-lite.install
 optdepends=(
   'deno: yt-dlp lo usa para descifrar las URL de YouTube (recomendado)'
   'ffmpeg: recortar las imágenes personalizadas de las listas'
