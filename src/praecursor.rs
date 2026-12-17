@@ -214,6 +214,9 @@ pub async fn resolve_with(url: &str, client: Option<&str>) -> Result<Stream, Res
         });
     }
     let v: Value = serde_json::from_slice(&out.stdout).map_err(|e| other(e.to_string()))?;
+    // La ficha de la canción (artistas, álbum, fecha) viene en la misma respuesta: se guarda
+    // para la sala de la ventana.
+    crate::titulus::save(&v);
     let direct_url = v["url"].as_str().ok_or_else(|| other("yt-dlp no devolvió una URL de audio".into()))?.to_owned();
     let expires = direct_url
         .split(['?', '&'])

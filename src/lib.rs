@@ -16,6 +16,7 @@ pub mod organum;
 pub mod praecursor;
 pub mod praeludium;
 pub mod tabularium;
+pub mod titulus;
 
 /// *Officina*: el taller, donde se forja lo nuevo. La versión experimental (rama `dev`) se
 /// compila con `--features officina` y convive con la estable: tiene su propio nombre, sus
