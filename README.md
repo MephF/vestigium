@@ -158,7 +158,8 @@ GPU, lo que ahorra decenas de MB.
 vestigium toggle <url> [--name <texto>] [--icon <ruta>] [--desktop <id>] [--no-shuffle] [-- <args de mpv>]
 vestigium play <url> ...   # reproduce, reemplazando lo que suene
 vestigium stop | pause | next | prev | status
-vestigium queue | jump <n>  # muestra la cola / salta a la canción n
+vestigium queue | jump <n>  # muestra la cola (con artista y duración) / salta a la canción n
+vestigium seek <momento>    # va a ese momento: 1:30, 90, +10 o -10 (status muestra el tiempo)
 vestigium volume [<0-100>]  # muestra o cambia el volumen (se recuerda entre sesiones)
 vestigium normalize [on|off]  # igualar el volumen entre canciones (activado por defecto)
 vestigium sleep [<minutos>|off]  # detiene la música dentro de unos minutos

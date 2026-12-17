@@ -32,8 +32,8 @@ pendiente (qué es y cómo se verifica) está en la [hoja de ruta](docs/ROADMAP.
 
 ### Fase 2: lo que le falta a la barra
 - 🔧 2.1 La barra espaciadora pausa y reanuda
-- ⬜ 2.2 Guardar artista y duración de cada canción
-- ⬜ 2.3 Avanzar a un momento de la canción (`vestigium seek`)
+- 🔧 2.2 Guardar artista y duración de cada canción
+- 🔧 2.3 Avanzar a un momento de la canción (`vestigium seek`)
 - ⬜ 2.4 Barra de progreso con tiempos en la barra inferior; un clic o arrastrar avanza
 - ⬜ 2.5 Buscar canciones dentro de una lista
 
@@ -97,6 +97,8 @@ pendiente (qué es y cómo se verifica) está en la [hoja de ruta](docs/ROADMAP.
 - 🔧 **Iconos** de un solo juego, Material Symbols Rounded, con licencia libre.
 - 🔧 Los colores, letras y tamaños de la interfaz, definidos en un solo sitio.
 - 🔧 **La barra espaciadora pausa y reanuda** en la ventana. Mientras escribes un enlace, escribe un espacio; Enter, Esc o un clic fuera sacan el cursor del campo.
+- 🔧 **Artista y duración de cada canción**, guardados con la lista. `vestigium queue` los muestra.
+- 🔧 **`vestigium seek`** va a un momento de la canción (`1:30`, `90`, `+10`, `-10`), y `vestigium status` muestra por dónde va.
 - 🔧 Al arrancar borra el lanzador y el icono que dejó ytm-lite si se instaló a mano.
 - 🔧 Este historial de cambios.
 
