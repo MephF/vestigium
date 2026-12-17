@@ -59,6 +59,7 @@ Opciones:
   --icon <ruta>       Icono para las notificaciones
   --desktop <id>      Archivo .desktop sin extensión (KDE usa su icono para el reproductor)
   --no-shuffle        Reproducir en orden
+  --start <id>        Empezar por esta canción (ID del video)
   -- <args de mpv>    Argumentos extra para mpv (p. ej. -- --volume=60)
 ";
 
@@ -72,6 +73,8 @@ struct Opts {
     icon: String,
     desktop: String,
     shuffle: bool,
+    /// Canción por la que empezar (ID del video).
+    start: Option<String>,
     mpv_args: Vec<String>,
 }
 
@@ -85,6 +88,7 @@ fn parse_opts(args: &[String]) -> Result<Opts, String> {
             "--icon" => o.icon = value()?,
             "--desktop" => o.desktop = value()?,
             "--no-shuffle" => o.shuffle = false,
+            "--start" => o.start = Some(value()?),
             "--" => {
                 o.mpv_args.extend(it.by_ref().cloned());
                 break;
@@ -453,10 +457,20 @@ fn build_queue(opts: &Opts) -> Option<Queue> {
     let mut first = None;
     if opts.shuffle {
         praeludium::shuffle(&mut ids);
-        first = praeludium::take(&list_id).filter(|s| ids.contains(&s.info.id));
-        if let Some(f) = &first {
-            ids.retain(|id| *id != f.info.id);
+    }
+    match opts.start.as_ref().and_then(|start| ids.iter().position(|id| id == start)) {
+        // Empieza por la canción pedida; la de arranque preparada se guarda para otra vez.
+        Some(at) => {
+            let start = ids.remove(at);
+            ids.insert(0, start);
         }
+        None if opts.shuffle => {
+            first = praeludium::take(&list_id).filter(|s| ids.contains(&s.info.id));
+            if let Some(f) = &first {
+                ids.retain(|id| *id != f.info.id);
+            }
+        }
+        None => {}
     }
     let urls = ids.iter().map(|id| tabularium::watch_url(id)).collect();
     Some(Queue { list_id, first, urls })
