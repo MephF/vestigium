@@ -156,3 +156,17 @@ de IA de la fase 9.
 | 9.1 | En ajustes, el proveedor y la clave de cada usuario. Se guarda en el llavero de KDE, nunca en el repositorio ni en el paquete | la clave no aparece en `~/.config` ni en los registros |
 | 9.2 | Panel «Sobre esta canción»: significado y datos curiosos con sus fuentes. Si no hay datos fiables lo dice, en vez de inventar | 10 canciones conocidas, revisadas contra las fuentes |
 | 9.3 | El texto aparece a medida que llega. Caché por canción y botón para generar de nuevo | captura; una segunda apertura no gasta otra consulta |
+
+## Fase 10 — Temas: vinilos, casetes, radio
+
+Los vinilos son un tema, no el único: el mismo reproductor puede vestirse de otra época. Cada
+tema cambia el soporte (el disco, la cinta, el dial), el mueble donde se guardan las canciones
+y los sonidos, pero no lo que hace cada botón. La casa y la ventana con el cielo se comparten.
+
+| Paso | Qué | Cómo se verifica |
+|---|---|---|
+| 10.1 | Separar el tema del resto: lo que dibuja el soporte, el mueble y los sonidos va en un componente por tema, con la misma interfaz (canción que suena, cola, cambio de canción) | la sala de vinilos se ve igual que antes; las pruebas de la ventana pasan sin cambios |
+| 10.2 | Elegir el tema en ajustes, y que se recuerde | cambiar de tema y reabrir la ventana |
+| 10.3 | **Casetes**: la cinta en un radiocasete, con los carretes girando y la ventanilla que muestra cuánto queda; las canciones, cintas con su etiqueta escrita a mano en un estante; al cambiar, la cinta sale y entra otra con su clac | captura; el gasto con la cinta girando no pasa del de los vinilos |
+| 10.4 | **Radio**: un aparato de válvulas con el dial iluminado; cada canción es una emisora del dial y cambiar de canción es girar la aguja, con un poco de estática | captura y sonido; el dial lleva a la canción elegida |
+| 10.5 | El color de la app y la luz de la casa acompañan a cada tema | captura del salón con cada tema, de día y de noche |

@@ -85,6 +85,13 @@ pendiente (qué es y cómo se verifica) está en la [hoja de ruta](docs/ROADMAP.
 - ⬜ 9.2 Panel «Sobre esta canción», con sus fuentes
 - ⬜ 9.3 El texto aparece a medida que llega, con caché por canción
 
+### Fase 10: temas (vinilos, casetes, radio)
+- ⬜ 10.1 Separar el tema del resto: el soporte, el mueble y los sonidos de cada tema, con lo mismo por debajo
+- ⬜ 10.2 Elegir el tema en ajustes, y que se recuerde
+- ⬜ 10.3 Casetes: un radiocasete con los carretes girando y cintas con etiqueta escrita a mano
+- ⬜ 10.4 Radio: un aparato de válvulas con el dial iluminado, y cada canción una emisora
+- ⬜ 10.5 El color de la app y la luz de la casa acompañan a cada tema
+
 ### Ideas sueltas
 - ⬜ Reordenar las listas arrastrándolas
 - ⬜ Notificación con la canción siguiente
@@ -108,7 +115,14 @@ pendiente (qué es y cómo se verifica) está en la [hoja de ruta](docs/ROADMAP.
 - 🔧 **Cada lista abre su sala de vinilos.** En el centro, la funda con la portada de la canción que suena (no la de la lista) y el disco asomando y girando a 33⅓ rpm; al lado, su ficha: título, artistas, álbum, fecha de salida, duración y reproducciones. En el mueble de la izquierda, un disco por canción: un clic la pone, y si la lista no sonaba empieza por ella.
 - 🔧 **El cambio de canción es un pequeño ritual**: el disco vuelve a su funda, sale otra del mueble, viaja al centro y baja la aguja, con sus sonidos. «Animaciones y sonidos», en las opciones de la barra, lo quita.
 - 🔧 **`vestigium play --start <id>`** empieza la lista por esa canción.
-- 🔧 El disco que gira gasta un 2–3 % de un núcleo, y en el salón, en reposo, nada.
+- 🔧 **Se escucha en orden, como en cualquier reproductor**, y el aleatorio se pone y se quita cuando quieras con su botón (o con `vestigium shuffle`); se recuerda para la próxima vez. Al quitarlo, la cola vuelve al orden de la lista sin cortar la canción que suena.
+- 🔧 **Pasar de canción estando en pausa la pone a sonar.**
+- 🔧 **Elegir un disco del mueble es casi inmediato**: al dejar el ratón encima, el reproductor ya lo va preparando, y si lo eliges suena en medio segundo (antes, unos 3 s). Si no da tiempo, pide la canción dos veces a la vez y se queda con la primera que YouTube sirve entera.
+- 🔧 **Géneros y años mucho más rápidos**: se piden a MusicBrainz de diez en diez en vez de uno a uno (unas 60 canciones en medio minuto, antes una cada ~9 s), y el orden por década ya no deja casi todo en «Sin año».
+- 🔧 **«Volver a cargar»**, en el menú de cada lista, la actualiza y vuelve a bajar su portada. Las portadas de los álbumes ya se descargan (YouTube no siempre tiene la más grande: se prueban todas).
+- 🔧 **El reloj del salón da la hora de verdad**, con sus agujas, y las cortinas son azul noche.
+- 🔧 **Animaciones más suaves**: el disco gira con 60 dibujos en vez de 24 y las nubes se mueven un píxel cada vez. En la sala gasta un ~6 % de un núcleo; «Animaciones y sonidos» lo quita.
+- 🔧 En el salón, en reposo, casi no gasta nada.
 - 🔧 **El volumen suena al momento** mientras arrastras el deslizador, no al soltarlo.
 - 🔧 **Barra de progreso** bajo los controles, con el tiempo que lleva y el total; un clic o arrastrar avanza. Debajo del título va el artista.
 - 🔧 **La cola muestra el artista y la duración** de cada canción, y tiene un **buscador** por título o artista que no distingue tildes ni mayúsculas.

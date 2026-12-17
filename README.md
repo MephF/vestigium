@@ -155,11 +155,13 @@ GPU, lo que ahorra decenas de MB.
 ## Uso
 
 ```sh
-vestigium toggle <url> [--name <texto>] [--icon <ruta>] [--desktop <id>] [--no-shuffle] [-- <args de mpv>]
+vestigium toggle <url> [--name <texto>] [--icon <ruta>] [--desktop <id>] [--shuffle|--no-shuffle] [-- <args de mpv>]
 vestigium play <url> ...   # reproduce, reemplazando lo que suene
 vestigium play <url> --start <id>  # empieza la lista por esa canción (id de YouTube)
 vestigium stop | pause | next | prev | status
 vestigium queue | jump <n>  # muestra la cola (con artista y duración) / salta a la canción n
+vestigium prepare <n>       # deja lista la canción n de la cola, para que suene al saltar
+vestigium shuffle [on|off]  # aleatorio o en orden (sin valor, cambia); se recuerda
 vestigium seek <momento>    # va a ese momento: 1:30, 90, +10 o -10 (status muestra el tiempo)
 vestigium volume [<0-100>]  # muestra o cambia el volumen (se recuerda entre sesiones)
 vestigium normalize [on|off]  # igualar el volumen entre canciones (activado por defecto)
@@ -174,6 +176,11 @@ vestigium add <url> [--name <texto>] | list | remove <id>
 
 `toggle` funciona como interruptor: si ya suena esa lista, la detiene; si suena otra, cambia.
 
+Las listas suenan **en orden**, como en cualquier reproductor. `vestigium shuffle on` (o el
+botón de la barra) pone el aleatorio, también con la música sonando: la canción actual sigue y
+el resto se baraja; `shuffle off` devuelve la cola al orden de la lista. La elección se
+recuerda. Pasar de canción estando en pausa la pone a sonar.
+
 ### La ventana
 
 Pensada para PC, al estilo de Spotify: se abre a 1200×760 y no baja de 960×600. **F11** pone y
@@ -187,21 +194,23 @@ temporizador).
   listas están en baldas de nogal. Por la ventana se ve el cielo de ahora: el sol o la luna
   (con su fase) donde están de verdad según tu zona horaria, nubes, estrellas y alguna estrella
   fugaz; en las noches de lluvia de meteoros pasan muchas más. Muy de vez en cuando hay un
-  eclipse. Cada lista es una funda de pie sobre un estante; la
-  que suena tiene el disco asomando. Al pasar el ratón aparece ▶, que reproduce o detiene sin
-  entrar; su menú ⋯ cambia el nombre o la imagen, o la elimina. El hueco «+» del final lleva
+  eclipse. El reloj de rayos de la pared da la hora de verdad. Cada lista es una funda de pie
+  sobre un estante; la que suena tiene el disco asomando. Al pasar el ratón aparece ▶, que
+  reproduce o detiene sin entrar; su menú ⋯ cambia el nombre o la imagen, la vuelve a cargar
+  (con su portada) o la elimina. El hueco «+» del final lleva
   al campo del enlace. Con el teclado, las **flechas** eligen una funda y **Enter** la abre.
 - **La sala de una lista**: un clic en su funda la abre. En el centro, la funda con la
   portada de la canción que suena y su disco girando; al lado, su ficha (título, artistas,
   álbum, fecha de salida, duración y reproducciones), con «Detener la lista» o «Reproducir la
   lista» y «Ver cola». Encima del mueble está la ventana. En el mueble, un disco por canción,
-  en cajones de diez: un clic la pone. «Ordenar» los agrupa por lista, artista, década, género
+  en cajones de diez: un clic la pone. Al dejar el ratón sobre un disco se va preparando, así
+  que al elegirlo suena casi al momento. «Ordenar» los agrupa por lista, artista, década, género
   o duración, con una etiqueta en cada cajón (las flechas pasan de cajones si no caben todos).
-  Década y género se preguntan a MusicBrainz poco a poco y se guardan. Al cambiar de
+  Década y género se preguntan a MusicBrainz de diez en diez y se guardan. Al cambiar de
   canción, el disco vuelve a su funda y sale otra del mueble, con sus sonidos. La flecha de
   arriba o **Esc** vuelven a la estantería.
 - **Barra inferior**: a la izquierda, portada, título y artista; en el centro, detener,
-  anterior, pausa, siguiente y el temporizador, y debajo la **barra de progreso** (un clic o
+  aleatorio, anterior, pausa, siguiente y el temporizador, y debajo la **barra de progreso** (un clic o
   arrastrar avanza); a la derecha, la cola, el volumen (suena al momento mientras lo
   arrastras) y las opciones. Un clic en la portada,
   el título o el botón de la cola abre la **cola**, con artista y duración de cada canción y un
