@@ -18,8 +18,9 @@ fotograma. Salen en assets/casa/:
 - globo.png: lámpara colgante de globo.
 - butaca.png: butaca de concha mostaza.
 - cuadro.png: un cuadro abstracto de formas de la época.
-- reloj.png: reloj de sol de rayos de latón.
-- cortina.png y cortina-der.png: cortinas con motivo atómico, a cada lado de la ventana.
+- reloj.png: reloj de sol de rayos de latón (sin agujas: las pone la ventana, con la hora real).
+- brillo-ventana.png y brillo-lampara.png: halos de luz que la ventana tiñe.
+- cortina.png y cortina-der.png: cortinas azul noche con motivo atómico, a cada lado de la ventana.
 
 Solo usa la biblioteca estándar de Python y rsvg-convert (paquete librsvg). Las semillas son
 fijas: el resultado es siempre el mismo.
@@ -295,14 +296,20 @@ def reloj() -> None:
         rays.append(f'<path d="M{x1:.1f} {y1:.1f}L{x2:.1f} {y2:.1f}" stroke="url(#laton)" stroke-width="{5 if i % 2 == 0 else 3}" stroke-linecap="round"/>')
         if i % 2 == 0:
             rays.append(f'<circle cx="{x2:.1f}" cy="{y2:.1f}" r="5" fill="url(#laton)"/>')
+    # Las doce marcas de las horas; las agujas las dibuja la ventana, con la hora de verdad.
+    marks = []
+    for i in range(12):
+        a = math.radians(i * 30)
+        inner = 38 if i % 3 == 0 else 42
+        x1, y1 = c + inner * math.sin(a), c - inner * math.cos(a)
+        x2, y2 = c + 46 * math.sin(a), c - 46 * math.cos(a)
+        marks.append(f'<path d="M{x1:.1f} {y1:.1f}L{x2:.1f} {y2:.1f}" stroke="#5a4a32" stroke-width="{3 if i % 3 == 0 else 2}" stroke-linecap="round"/>')
     defs = f'''<linearGradient id="laton" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{BRASS[0]}"/><stop offset=".6" stop-color="{BRASS[1]}"/><stop offset="1" stop-color="{BRASS[2]}"/></linearGradient>
   <radialGradient id="cara"><stop offset="0" stop-color="#f6ecd4"/><stop offset="1" stop-color="#d9c79f"/></radialGradient>'''
     body = f'''{"".join(rays)}
   <circle cx="{c}" cy="{c}" r="58" fill="url(#laton)"/>
   <circle cx="{c}" cy="{c}" r="50" fill="url(#cara)"/>
-  <path d="M{c} {c}L{c - 22} {c - 18}" stroke="#2b2b2b" stroke-width="5" stroke-linecap="round"/>
-  <path d="M{c} {c}L{c + 30} {c - 26}" stroke="#2b2b2b" stroke-width="3" stroke-linecap="round"/>
-  <circle cx="{c}" cy="{c}" r="5" fill="{ORANGE}"/>'''
+  {"".join(marks)}'''
     png("reloj.png", svg(w, h, body, defs), w, h)
 
 
@@ -320,7 +327,7 @@ def cortina() -> None:
   <linearGradient id="caida" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".3"/><stop offset=".15" stop-color="#000" stop-opacity="0"/></linearGradient>
   <clipPath id="forma"><path d="M0 0H200C190 240 170 480 176 720H0Z"/></clipPath>'''
     body = f'''<g clip-path="url(#forma)">
-  <rect width="{w}" height="{h}" fill="#6d6a2a"/>
+  <rect width="{w}" height="{h}" fill="#22305a"/>
   {"".join(stars)}
   <rect width="{w}" height="{h}" fill="url(#pliegues)"/>
   <rect width="{w}" height="{h}" fill="url(#caida)"/>
@@ -329,9 +336,19 @@ def cortina() -> None:
     png("cortina-der.png", svg(w, h, f'<g transform="translate({w} 0) scale(-1 1)">{body}</g>', defs), w, h)
 
 
+def brillos() -> None:
+    """Halos de luz blancos (solo transparencia): la ventana los tiñe del color de la luz. Pintar
+    un degradado radial cuesta mucho más al renderizador por software que una imagen."""
+    for name, stops in (("brillo-ventana.png", ((0, 1), (.35, .36), (.65, 0))),
+                        ("brillo-lampara.png", ((0, 1), (.4, .25), (.7, 0)))):
+        rows = "".join(f'<stop offset="{o}" stop-color="#fff" stop-opacity="{a}"/>' for o, a in stops)
+        defs = f'<radialGradient id="halo" cx=".5" cy=".5" r=".7071">{rows}</radialGradient>'
+        png(name, svg(256, 256, '<rect width="256" height="256" fill="url(#halo)"/>', defs), 256, 256)
+
+
 def main():
     OUT.mkdir(exist_ok=True)
-    for make in (nogal, yeso, suelo, alfombra, aparador, monstera, arco, globo, butaca, cuadro, reloj, cortina):
+    for make in (nogal, yeso, suelo, alfombra, aparador, monstera, arco, globo, butaca, cuadro, reloj, cortina, brillos):
         make()
     print("casa/:", ", ".join(sorted(p.name for p in OUT.glob("*.png"))))
 
