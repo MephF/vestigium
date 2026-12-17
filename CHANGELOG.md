@@ -30,42 +30,56 @@ pendiente (qué es y cómo se verifica) está en la [hoja de ruta](docs/ROADMAP.
 - 🔧 1.3 Escala grande para PC: ventana mínima de 960×600 y pantalla completa con F11
 - 🔧 1.4 Un solo juego de iconos con licencia libre
 
-### Fase 2: disposición tipo Spotify
-- ⬜ 2.1 Guardar artista y duración de cada canción
-- ⬜ 2.2 Avanzar a un momento de la canción (`vestigium seek`)
-- ⬜ 2.3 Barra inferior a todo el ancho, con progreso y tiempos
-- ⬜ 2.4 Barra lateral con tus listas
-- ⬜ 2.5 Vista de lista: cabecera grande y tabla sin carátulas
-- ⬜ 2.6 Buscar dentro de la lista
+### Fase 2: lo que le falta a la barra
+- ⬜ 2.1 La barra espaciadora pausa y reanuda (hoy no hace nada en la ventana)
+- ⬜ 2.2 Guardar artista y duración de cada canción
+- ⬜ 2.3 Avanzar a un momento de la canción (`vestigium seek`)
+- ⬜ 2.4 Barra de progreso con tiempos en la barra inferior; un clic o arrastrar avanza
+- ⬜ 2.5 Buscar canciones dentro de una lista
 
-### Fase 3: «Ahora suena»
-- ⬜ 3.1 Portada en alta resolución
-- ⬜ 3.2 Colores dominantes de la portada
-- ⬜ 3.3 Fondo difuminado con esos colores
-- ⬜ 3.4 La pantalla «Ahora suena», con una transición corta al cambiar de canción
-- ⬜ 3.5 Entrar con un clic en la portada y salir con Esc
+### Fase 3: la estantería (el inicio)
+- ⬜ 3.1 Tus listas como fundas cuadradas en estantes de madera, en vez de una lista vertical
+- ⬜ 3.2 La que suena tiene el disco asomando de su funda
+- ⬜ 3.3 ▶ y menú ⋯ en cada funda, y un hueco con «+» para añadir una lista
+- ⬜ 3.4 Un clic en una funda abre su sala de vinilos; Esc vuelve a la estantería
 
-### Fase 7: KDE
-- ⬜ 7.1 Widget multimedia con barra de progreso y portada nítida
-- ⬜ 7.2 Icono en la bandeja del sistema con menú
+### Fase 4: la sala de vinilos
+- ⬜ 4.1 Una sala acogedora: madera, luz cálida, discos por todas partes y un tocadiscos
+- ⬜ 4.2 Los discos de la sala representan la lista (un número fijo, tenga las canciones que tenga)
+- ⬜ 4.3 Panel desplegable con las canciones y un buscador, encima de la sala: se cierra al elegir y una chincheta lo deja abierto
+- ⬜ 4.4 Al elegir una canción, un disco sale de un sitio al azar, sale de su funda, va al tocadiscos y baja la aguja; la canción se carga mientras tanto
+- ⬜ 4.5 Efectos de sonido de la funda, el disco, la aguja y el crujido, con su volumen y la opción de quitarlos
+- ⬜ 4.6 Prueba de resistencia de una hora en la sala
 
-### Fase 4: letras sincronizadas (karaoke)
-- ⬜ 4.1 Letras de LRCLIB, con caché (`vestigium lyrics`)
-- ⬜ 4.2 Letra estática en «Ahora suena»
-- ⬜ 4.3 Letra sincronizada: la línea actual resaltada y desplazamiento suave
-- ⬜ 4.4 Un clic en una línea salta a ese momento
-- ⬜ 4.5 Palabra por palabra cuando la letra trae esos tiempos
-- ⬜ 4.6 Mensaje claro sin letra, y ajuste manual del desfase
+### Fase 5: «Ahora suena»
+- ⬜ 5.1 Portada en alta resolución
+- ⬜ 5.2 Colores dominantes de la portada
+- ⬜ 5.3 Fondo difuminado con esos colores
+- ⬜ 5.4 En el centro, medio vinilo asomando bajo su funda cuadrada, con la barra de progreso y los controles; el disco gira mientras suena (se puede quitar)
+- ⬜ 5.5 Panel a la derecha con lo que sigue y un buscador, con chincheta
+- ⬜ 5.6 Entrar con un clic en la portada y salir con Esc, con una transición corta al cambiar de canción
 
-### Fase 5: traducción al español
-- ⬜ 5.1 Detectar el idioma de la letra
-- ⬜ 5.2 Traducir línea por línea conservando los tiempos
-- ⬜ 5.3 Ver la original, la traducción o ambas
+### Fase 6: KDE
+- ⬜ 6.1 Widget multimedia con barra de progreso y portada nítida
+- ⬜ 6.2 Icono en la bandeja del sistema con menú
 
-### Fase 6: IA, significado y datos curiosos
-- ⬜ 6.1 Proveedor y clave de cada usuario, guardada en el llavero de KDE
-- ⬜ 6.2 Panel «Sobre esta canción», con sus fuentes
-- ⬜ 6.3 El texto aparece a medida que llega, con caché por canción
+### Fase 7: letras sincronizadas (karaoke)
+- ⬜ 7.1 Letras de LRCLIB, con caché (`vestigium lyrics`)
+- ⬜ 7.2 Letra estática en «Ahora suena»
+- ⬜ 7.3 Letra sincronizada: la línea actual resaltada y desplazamiento suave
+- ⬜ 7.4 Un clic en una línea salta a ese momento
+- ⬜ 7.5 Palabra por palabra cuando la letra trae esos tiempos
+- ⬜ 7.6 Mensaje claro sin letra, y ajuste manual del desfase
+
+### Fase 8: traducción al español
+- ⬜ 8.1 Detectar el idioma de la letra
+- ⬜ 8.2 Traducir línea por línea conservando los tiempos
+- ⬜ 8.3 Ver la original, la traducción o ambas
+
+### Fase 9: IA, significado y datos curiosos
+- ⬜ 9.1 Proveedor y clave de cada usuario, guardada en el llavero de KDE
+- ⬜ 9.2 Panel «Sobre esta canción», con sus fuentes
+- ⬜ 9.3 El texto aparece a medida que llega, con caché por canción
 
 ### Ideas sueltas
 - ⬜ Reordenar las listas arrastrándolas
