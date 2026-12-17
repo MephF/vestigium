@@ -7,7 +7,7 @@
 
 slint::include_modules!();
 
-use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::ffi::OsStr;
@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use vestigium::tabularium::{self, Playlist};
-use vestigium::{annales, arbitrium, custos, lustratio, medicus, ordo};
+use vestigium::{annales, arbitrium, custos, imago, lustratio, medicus, ordo, titulus};
 
 /// Nombre del .desktop de la ventana: KDE lo usa como icono del reproductor en el widget.
 const DESKTOP_ID: &str = vestigium::ID;
@@ -160,23 +160,24 @@ fn find(id: &str) -> Option<Playlist> {
 /// La cola está abierta en la ventana: solo entonces se lee entera en cada consulta.
 static QUEUE_OPEN: AtomicBool = AtomicBool::new(false);
 
-/// La lista guardada que suena (títulos, artistas y duraciones), para la cola. Una lista
-/// grande ocupa cientos de KB en playlists.json: se vuelve a leer solo si el archivo cambió
-/// (fecha de modificación).
-type SavedCache = Option<(String, Option<std::time::SystemTime>, Arc<tabularium::Playlist>)>;
-static SAVED: Mutex<SavedCache> = Mutex::new(None);
+/// Listas guardadas (títulos, artistas y duraciones) para la cola y la sala: la que suena y la
+/// de la sala abierta. Una lista grande ocupa cientos de KB en playlists.json: se vuelve a leer
+/// solo si el archivo cambió (fecha de modificación).
+type SavedCache = Vec<(String, Option<std::time::SystemTime>, Arc<tabularium::Playlist>)>;
+static SAVED: Mutex<SavedCache> = Mutex::new(Vec::new());
 
 fn saved(list_id: &str) -> Arc<tabularium::Playlist> {
     let modified = std::fs::metadata(tabularium::config_file()).and_then(|m| m.modified()).ok();
     let mut cache = SAVED.lock().unwrap();
-    match &*cache {
-        Some((id, at, list)) if id == list_id && *at == modified && modified.is_some() => list.clone(),
-        _ => {
-            let list = Arc::new(find(list_id).unwrap_or_default());
-            *cache = Some((list_id.to_owned(), modified, list.clone()));
-            list
-        }
+    if let Some((_, _, list)) = cache.iter().find(|(id, at, _)| id == list_id && *at == modified && modified.is_some())
+    {
+        return list.clone();
     }
+    let list = Arc::new(find(list_id).unwrap_or_default());
+    cache.retain(|(id, _, _)| id != list_id);
+    cache.insert(0, (list_id.to_owned(), modified, list.clone()));
+    cache.truncate(2);
+    list
 }
 
 /// Estado del motor, consultado cada segundo en un hilo aparte.
@@ -388,7 +389,310 @@ fn close_queue(ui: &Vestigium) {
     ui.set_queue_open(false);
     ui.set_queue(ModelRc::default());
     SHOWN.with_borrow_mut(|shown| shown.queue = None);
-    *SAVED.lock().unwrap() = None;
+    SAVED.lock().unwrap().clear();
+}
+
+// ---- La sala ----------------------------------------------------------------------------
+
+/// La sala abierta en la ventana: id de su lista (vacío si no hay ninguna).
+static ROOM: Mutex<String> = Mutex::new(String::new());
+/// La ventana abrió otra sala: el hilo de consulta debe volver a mandar todo.
+static ROOM_RESET: AtomicBool = AtomicBool::new(false);
+/// Discos que caben como mucho en el mueble de la sala.
+const MAX_SPINES: usize = 160;
+
+/// Lo que necesita la sala, preparado en el hilo de consulta.
+struct RoomData {
+    list_id: String,
+    /// La canción, si la lista de la sala es la que suena.
+    song: Option<RoomSongData>,
+    /// Portada de una canción nueva, ya recortada y con la etiqueta girada.
+    art: Option<Art>,
+    /// Los discos del mueble, solo cuando cambian.
+    spines: Option<Vec<SpineData>>,
+}
+
+struct RoomSongData {
+    id: String,
+    details: titulus::Details,
+    place: String,
+}
+
+struct Art {
+    square: Option<SharedPixelBuffer<Rgba8Pixel>>,
+    frames: Vec<SharedPixelBuffer<Rgba8Pixel>>,
+}
+
+struct SpineData {
+    id: String,
+    title: String,
+    artist: String,
+    index: usize,
+}
+
+/// Lo que el hilo de consulta ya mandó a la sala.
+#[derive(Default)]
+struct RoomState {
+    art_id: String,
+    spines_key: String,
+    fetching: HashSet<String>,
+}
+
+/// La miniatura grande (1280×720) de un video, para la funda del centro de la sala.
+async fn hd_cover(id: &str, failed: &mut HashSet<String>) -> Option<PathBuf> {
+    let key = format!("hd:{id}");
+    if failed.contains(&key) {
+        return None;
+    }
+    let dir = tabularium::cache_dir().join("thumbs");
+    let file = dir.join(format!("{id}-hd.jpg"));
+    if file.exists() {
+        return Some(file);
+    }
+    let _ = std::fs::create_dir_all(&dir);
+    let tmp = file.with_extension("part");
+    let ok = tokio::process::Command::new("curl")
+        .args(["-sfL", "-m", "15", "-o"])
+        .arg(&tmp)
+        .arg(format!("https://i.ytimg.com/vi/{id}/maxresdefault.jpg"))
+        .stdin(Stdio::null())
+        .status()
+        .await
+        .is_ok_and(|s| s.success());
+    if !ok || std::fs::rename(&tmp, &file).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        failed.insert(key);
+        return None;
+    }
+    prune_thumbnails(&dir);
+    Some(file)
+}
+
+/// Portada de la canción: un cuadrado de 480 px para la funda y la etiqueta girada (~50 ms).
+async fn prepare_art(id: &str, failed: &mut HashSet<String>) -> Art {
+    let file = match hd_cover(id, failed).await {
+        Some(file) => Some(file),
+        None => thumbnail(id, failed).await,
+    };
+    let square = file.and_then(|f| imago::decode(&f)).map(|b| imago::square(&b, 480));
+    let frames = square.as_ref().map(|s| imago::label_frames(s, 128)).unwrap_or_default();
+    Art { square, frames }
+}
+
+async fn room_data(
+    paths: &custos::Paths,
+    state: &mut RoomState,
+    playing: &str,
+    failed: &mut HashSet<String>,
+) -> Option<RoomData> {
+    let room_id = ROOM.lock().unwrap().clone();
+    if ROOM_RESET.swap(false, Ordering::Relaxed) || room_id.is_empty() {
+        let fetching = std::mem::take(&mut state.fetching);
+        *state = RoomState { fetching, ..RoomState::default() };
+    }
+    if room_id.is_empty() {
+        return None;
+    }
+    let list = saved(&room_id);
+    let mut data = RoomData { list_id: room_id.clone(), song: None, art: None, spines: None };
+    let mpv = if playing == room_id { custos::connect(paths).await } else { None };
+    let Some(mpv) = mpv else {
+        // La lista no suena: los discos son sus canciones guardadas, en orden.
+        let key = format!("{room_id}:");
+        if state.spines_key != key {
+            state.spines_key = key;
+            state.art_id.clear();
+            let spines = list.entries.iter().take(MAX_SPINES).enumerate().map(|(index, id)| SpineData {
+                id: id.clone(),
+                title: list.titles.get(id).cloned().unwrap_or_default(),
+                artist: list.songs.get(id).map(|s| s.artist.clone()).unwrap_or_default(),
+                index,
+            });
+            data.spines = Some(spines.collect());
+        }
+        return Some(data);
+    };
+    let id = ordo::current_video_id(&mpv).await?;
+    let number = |v: Result<serde_json::Value, String>| v.ok().and_then(|v| v.as_i64());
+    let pos = number(mpv.get("playlist-pos").await);
+    let count = number(mpv.get("playlist-count").await);
+    let details = match titulus::load(&id) {
+        Some(details) => details,
+        None => {
+            // La pide a yt-dlp una sola vez, sin esperar: llega en una consulta posterior.
+            if state.fetching.insert(id.clone()) {
+                let id = id.clone();
+                tokio::spawn(async move {
+                    titulus::fetch(&id).await;
+                });
+            }
+            let title = mpv.get("media-title").await.ok().and_then(|v| v.as_str().map(str::to_owned));
+            let song = list.songs.get(&id);
+            titulus::Details {
+                title: title.filter(|t| !t.starts_with("http")).unwrap_or_default(),
+                artists: song.map(|s| s.artist.clone()).filter(|a| !a.is_empty()).into_iter().collect(),
+                duration: song.map_or(0, |s| s.duration),
+                ..titulus::Details::default()
+            }
+        }
+    };
+    let place = match (pos, count) {
+        (Some(p), Some(c)) if p >= 0 && c > 0 => format!("Canción {} de {c}", p + 1),
+        _ => String::new(),
+    };
+    if state.art_id != id {
+        state.art_id = id.clone();
+        data.art = Some(prepare_art(&id, failed).await);
+    }
+    // Los discos: lo que viene después y luego lo que ya sonó. Se releen al cambiar de canción.
+    let key = format!("{room_id}:{id}");
+    if state.spines_key != key
+        && let Ok(queue) = ordo::read(&mpv, &list).await
+    {
+        state.spines_key = key;
+        let current = queue.iter().position(|e| e.current).unwrap_or(0);
+        let order = (current + 1..queue.len()).chain(0..current);
+        let spines = order.take(MAX_SPINES).filter_map(|index| {
+            let e = &queue[index];
+            Some(SpineData { id: e.video_id.clone()?, title: e.title.clone(), artist: e.artist.clone(), index })
+        });
+        data.spines = Some(spines.collect());
+    }
+    data.song = Some(RoomSongData { id, details, place });
+    Some(data)
+}
+
+/// La ficha escrita para la sala.
+fn room_song(song: &RoomSongData) -> RoomSong {
+    let d = &song.details;
+    let artists = d.artist_line();
+    let (date_label, date) = match (&d.released, &d.uploaded) {
+        (Some(r), _) if r.len() == 4 => ("Año", r.clone()),
+        (Some(r), _) => ("Salió el", titulus::format_date(r)),
+        (None, Some(u)) => ("Se subió el", titulus::format_date(u)),
+        (None, None) => ("", String::new()),
+    };
+    let channel = d.channel.clone().unwrap_or_default();
+    // El canal solo si aporta algo: sin artistas, ya es lo que se muestra como artista.
+    let show_channel = !d.artists.is_empty() && tabularium::artist_of_channel(&channel) != artists;
+    RoomSong {
+        id: song.id.as_str().into(),
+        title: d.title.as_str().into(),
+        artists: artists.into(),
+        album: d.album.clone().filter(|a| *a != d.title).unwrap_or_default().into(),
+        date_label: date_label.into(),
+        date: date.into(),
+        duration: if d.duration > 0 { tabularium::format_duration(d.duration).into() } else { SharedString::new() },
+        channel: if show_channel { channel.into() } else { SharedString::new() },
+        views: d.views.map(titulus::format_views).unwrap_or_default().into(),
+        place: song.place.as_str().into(),
+    }
+}
+
+thread_local! {
+    /// Lista cuyos datos muestran ahora las propiedades de la sala.
+    static ROOM_SHOWN: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+fn bump_serial(ui: &Vestigium) {
+    ui.set_room_serial(ui.get_room_serial().wrapping_add(1));
+}
+
+fn apply_room(ui: &Vestigium, room: Option<RoomData>) {
+    let Some(room) = room else { return };
+    // Llegó tarde: la ventana ya abrió otra sala.
+    if ROOM_SHOWN.with_borrow(|shown| *shown != room.list_id) {
+        return;
+    }
+    if let Some(spines) = room.spines {
+        let spines: Vec<Spine> = spines
+            .into_iter()
+            .map(|s| {
+                let (r, g, b) = imago::spine_color(&s.id);
+                Spine {
+                    id: s.id.into(),
+                    title: s.title.into(),
+                    artist: s.artist.into(),
+                    color: slint::Color::from_rgb_u8(r, g, b),
+                    index: s.index as i32,
+                }
+            })
+            .collect();
+        ui.set_room_spines(ModelRc::new(VecModel::from(spines)));
+    }
+    match room.song {
+        None => {
+            if !ui.get_room_song().id.is_empty() {
+                ui.set_room_song(RoomSong::default());
+                ui.set_room_frames(ModelRc::default());
+                ui.set_room_has_art(false);
+                bump_serial(ui);
+            }
+        }
+        Some(song) => {
+            if let Some(art) = room.art {
+                ui.set_room_has_art(art.square.is_some());
+                ui.set_room_art(art.square.map(Image::from_rgba8).unwrap_or_default());
+                let frames: Vec<Image> = art.frames.into_iter().map(Image::from_rgba8).collect();
+                ui.set_room_frames(ModelRc::new(VecModel::from(frames)));
+            }
+            let is_new = ui.get_room_song().id.as_str() != song.id;
+            ui.set_room_song(room_song(&song));
+            if is_new {
+                bump_serial(ui);
+            }
+        }
+    }
+}
+
+/// Se abrió (o cerró, con "") la sala de una lista.
+fn room_shown(ui: &Vestigium, id: &str) {
+    *ROOM.lock().unwrap() = id.to_owned();
+    ROOM_RESET.store(true, Ordering::Relaxed);
+    let same = ROOM_SHOWN.with_borrow(|shown| shown == id);
+    if !same && !id.is_empty() {
+        // Otra lista: nada de la sala anterior debe asomar mientras llegan sus datos.
+        ui.set_room_song(RoomSong::default());
+        ui.set_room_art(Image::default());
+        ui.set_room_has_art(false);
+        ui.set_room_frames(ModelRc::default());
+        ui.set_room_spines(ModelRc::default());
+    }
+    if !id.is_empty() {
+        ROOM_SHOWN.with_borrow_mut(|shown| *shown = id.to_owned());
+    } else {
+        SAVED.lock().unwrap().clear();
+    }
+}
+
+/// Efectos de sonido de la sala: grabados en el binario, se copian a la caché la primera vez y
+/// suenan con pw-play (o paplay), al volumen de la música.
+const SOUNDS: [(&str, &[u8]); 3] = [
+    ("funda", include_bytes!("../assets/sala/funda.wav")),
+    ("guardar", include_bytes!("../assets/sala/guardar.wav")),
+    ("aguja", include_bytes!("../assets/sala/aguja.wav")),
+];
+
+fn play_effect(name: &str, volume: f32) {
+    let Some((_, bytes)) = SOUNDS.iter().find(|(n, _)| *n == name) else { return };
+    if volume <= 0.0 {
+        return;
+    }
+    let dir = tabularium::cache_dir().join("sonidos");
+    let file = dir.join(format!("{name}.wav"));
+    if std::fs::metadata(&file).map(|m| m.len()).ok() != Some(bytes.len() as u64) {
+        let _ = std::fs::create_dir_all(&dir);
+        if std::fs::write(&file, bytes).is_err() {
+            return;
+        }
+    }
+    let volume = format!("{:.2}", (volume / 100.0).clamp(0.0, 1.0));
+    let spawn = |cmd: &mut Command| cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    let child = spawn(Command::new("pw-play").arg(format!("--volume={volume}")).arg(&file))
+        .or_else(|_| spawn(Command::new("paplay").arg(&file)));
+    if let Ok(mut child) = child {
+        drop(std::thread::spawn(move || child.wait()));
+    }
 }
 
 /// Volumen al momento mientras se arrastra el deslizador: cada valor va directo al mpv del motor
@@ -432,12 +736,16 @@ fn watch_engine(ui: &Vestigium) {
         let paths = custos::paths();
         runtime.block_on(async move {
             let mut failed = HashSet::new();
+            let mut room_state = RoomState::default();
             loop {
                 let now = query(&paths, &mut failed).await;
+                let playing = now.as_ref().map(|n| n.list_id.clone()).unwrap_or_default();
+                let room = room_data(&paths, &mut room_state, &playing, &mut failed).await;
                 let weak = weak.clone();
                 let sent = slint::invoke_from_event_loop(move || {
                     if let Some(ui) = weak.upgrade() {
                         apply(&ui, now);
+                        apply_room(&ui, room);
                     }
                 });
                 if sent.is_err() {
@@ -709,6 +1017,54 @@ fn main() -> Result<(), slint::PlatformError> {
         run_engine(["sleep".to_owned(), arg]);
     });
 
+    ui.set_effects(arbitrium::load().effects);
+    ui.on_set_effects(|on| {
+        if let Err(e) = arbitrium::update(|s| s.effects = on) {
+            annales::error(&format!("no se pudo guardar la preferencia de animaciones: {e}"));
+        }
+    });
+    ui.on_effect({
+        let weak = ui.as_weak();
+        move |name| {
+            if let Some(ui) = weak.upgrade()
+                && ui.get_effects()
+            {
+                play_effect(&name, ui.get_now_volume());
+            }
+        }
+    });
+    ui.on_room_shown({
+        let weak = ui.as_weak();
+        move |id| {
+            if let Some(ui) = weak.upgrade() {
+                room_shown(&ui, &id);
+            }
+        }
+    });
+    ui.on_choose_song({
+        let weak = ui.as_weak();
+        move |list, spine| {
+            let Some(ui) = weak.upgrade() else { return };
+            if ui.get_now_active() && ui.get_now_id() == list {
+                run_engine(["jump".to_owned(), (spine.index + 1).to_string()]);
+            } else if let Some(p) = find(&list) {
+                let icon = p.cover().map(|c| c.to_string_lossy().into_owned()).unwrap_or("multimedia-player".into());
+                run_engine([
+                    "play",
+                    &p.url,
+                    "--start",
+                    &spine.id,
+                    "--name",
+                    &p.name,
+                    "--icon",
+                    &icon,
+                    "--desktop",
+                    DESKTOP_ID,
+                ]);
+            }
+        }
+    });
+
     ui.on_prev(|| run_engine(["prev"]));
     ui.on_next(|| run_engine(["next"]));
     ui.on_play_pause(|| run_engine(["pause"]));
@@ -790,6 +1146,12 @@ mod tests {
         record!(on_preview_volume, "preview", volume);
         record!(on_seek, "seek", seconds);
         record!(on_filter_queue, "filter", text);
+        record!(on_effect, "effect", name);
+        record!(on_set_effects, "set-effects", on);
+        {
+            let calls = calls.clone();
+            ui.on_choose_song(move |list, spine| calls.borrow_mut().push(format!("choose {list} {}", spine.id)));
+        }
         // Como en main(): abrir y cerrar paneles cambia lo que se ve.
         {
             let (calls, weak) = (calls.clone(), ui.as_weak());
@@ -843,6 +1205,19 @@ mod tests {
         ui.window().dispatch_event(WindowEvent::KeyReleased { text: key.into() });
     }
 
+    /// Espera de verdad (los temporizadores de la ventana siguen el reloj del sistema).
+    async fn wait(ms: u64) {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        slint::Timer::single_shot(std::time::Duration::from_millis(ms), move || {
+            let _ = tx.send(());
+        });
+        let _ = rx.await;
+    }
+
+    fn spine(id: &str, title: &str) -> Spine {
+        Spine { id: id.into(), title: title.into(), artist: "Artista".into(), index: 0, ..Default::default() }
+    }
+
     /// Comprueba que desde el último `expect` se registraron exactamente estas acciones.
     fn expect(calls: &Calls, step: &str, wanted: &[&str]) {
         let got = std::mem::take(&mut *calls.borrow_mut());
@@ -884,6 +1259,44 @@ mod tests {
         click(&ui, "Volver a la estantería").await;
         assert!(!ui.get_room_open(), "la flecha vuelve a la estantería");
         expect(&calls, "abrir y cerrar salas no toca la música", &[]);
+
+        // La sala de la lista que suena: cada lomo es una canción; al elegir uno, suena.
+        ui.set_room_spines(ModelRc::new(VecModel::from(vec![
+            spine("s0", "Uno"),
+            spine("s1", "Dos"),
+            spine("s2", "Tres"),
+        ])));
+        ui.set_room_song(RoomSong { id: "s0".into(), title: "Canción uno".into(), ..Default::default() });
+        ui.set_room_serial(1);
+        click(&ui, "Abrir Tiny Desk").await;
+        assert!(visible(&ui, "Canción uno"), "la sala muestra la canción que suena");
+        click(&ui, "Disco Dos").await;
+        expect(&calls, "elegir un disco", &["choose PL1 s1"]);
+        // Cuando el motor cambia de canción: guarda el disco, saca la funda y pone la aguja.
+        ui.set_room_song(RoomSong { id: "s1".into(), title: "Canción dos".into(), ..Default::default() });
+        ui.set_room_serial(2);
+        wait(20).await; // los `changed` de Slint corren en la siguiente vuelta del bucle
+        expect(&calls, "guardar el disco al momento", &["effect guardar"]);
+        wait(1700).await;
+        expect(&calls, "funda y aguja después", &["effect funda", "effect aguja"]);
+        assert!(visible(&ui, "Canción dos"), "tras la animación se ve la canción nueva");
+        // Sin animaciones, el cambio es inmediato y en silencio.
+        click(&ui, "Opciones de reproducción").await;
+        click(&ui, "Animaciones y sonidos").await;
+        expect(&calls, "desmarcar animaciones", &["set-effects false"]);
+        assert!(!ui.get_effects());
+        ui.set_room_song(RoomSong { id: "s2".into(), title: "Canción tres".into(), ..Default::default() });
+        ui.set_room_serial(3);
+        wait(20).await;
+        assert!(visible(&ui, "Canción tres"), "sin animaciones, la canción nueva se ve al momento");
+        expect(&calls, "sin animaciones no suena nada", &[]);
+        // La casilla no cierra el menú: sigue abierto para volver a marcarla.
+        click(&ui, "Animaciones y sonidos").await;
+        expect(&calls, "marcar animaciones", &["set-effects true"]);
+        key(&ui, Key::Escape);
+        assert!(ui.get_room_open(), "el primer Esc solo cierra el menú");
+        key(&ui, Key::Escape);
+        assert!(!ui.get_room_open(), "el segundo Esc cierra la sala");
 
         // Con el teclado: las flechas eligen una funda, Enter abre su sala, Esc suelta la elección.
         key(&ui, Key::RightArrow);

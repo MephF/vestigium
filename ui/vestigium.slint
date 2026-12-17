@@ -15,6 +15,29 @@ export struct PlaylistItem {
     playing: bool,
 }
 
+// La canción que suena, para la sala: su ficha ya escrita para mostrar.
+export struct RoomSong {
+    id: string,
+    title: string,
+    artists: string,
+    album: string,
+    date-label: string, // «Salió el» o «Se subió el»
+    date: string,
+    duration: string,
+    channel: string,
+    views: string,
+    place: string, // «Canción 5 de 40»
+}
+
+// Un disco en el mueble de la sala: una canción de la lista.
+export struct Spine {
+    id: string,
+    title: string,
+    artist: string,
+    color: color,
+    index: int, // posición en la cola (lista que suena) o en la lista guardada
+}
+
 export struct QueueItem {
     // Posición en la cola entera (al buscar, la lista mostrada es solo una parte).
     index: int,
@@ -758,6 +781,613 @@ component AddSleeve inherits Rectangle {
     }
 }
 
+
+// El cuarto: pared empapelada, zócalo de madera, suelo y la luz de una lámpara arriba.
+component RoomBackdrop inherits Rectangle {
+    // Dónde empieza el suelo, desde arriba.
+    in property <length> floor-y: self.height * 0.88;
+    in property <float> lamp: 0.16;
+    property <length> wainscot-y: self.floor-y - self.height * 0.2;
+
+    background: @linear-gradient(180deg, Room.wall-top 0%, Room.wall-bottom 100%);
+    Image {
+        width: 100%;
+        height: root.wainscot-y;
+        source: @image-url("../assets/sala/papel.svg");
+        horizontal-tiling: repeat;
+        vertical-tiling: repeat;
+    }
+    // Zócalo: paneles de madera y una moldura arriba.
+    Rectangle {
+        y: root.wainscot-y;
+        height: root.floor-y - root.wainscot-y;
+        background: @linear-gradient(180deg, #3a271b 0%, #2b1c13 100%);
+        for i in Math.ceil(root.width / 150px): Rectangle {
+            x: i * 150px + 10px;
+            y: 14px;
+            width: 130px;
+            height: parent.height - 26px;
+            border-radius: 2px;
+            border-width: 1px;
+            border-color: #00000055;
+            background: #ffffff05;
+        }
+    }
+    Rectangle {
+        y: root.wainscot-y - 4px;
+        height: 8px;
+        background: @linear-gradient(180deg, #7a5233 0%, #4a2f1d 100%);
+        drop-shadow-blur: 6px;
+        drop-shadow-offset-y: 2px;
+        drop-shadow-color: #00000080;
+    }
+    // Suelo de tablas.
+    Rectangle {
+        y: root.floor-y;
+        height: root.height - root.floor-y;
+        background: @linear-gradient(180deg, #4a3020 0%, #2a1a10 100%);
+        Rectangle {
+            height: 3px;
+            background: #00000080;
+        }
+        for i in Math.ceil(root.width / 210px): Rectangle {
+            x: i * 210px + Math.mod(i, 2) * 70px;
+            width: 1px;
+            y: 3px;
+            height: parent.height;
+            background: #00000040;
+        }
+    }
+    // La lámpara.
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: -self.height * 0.45;
+        width: max(900px, parent.width);
+        height: self.width * 0.7;
+        background: @radial-gradient(circle, Room.lamp.with-alpha(root.lamp) 0%, Room.lamp.with-alpha(root.lamp * 0.3) 40%, Room.lamp.with-alpha(0) 70%);
+    }
+}
+
+// El disco de la sala: surcos concéntricos y, encima, la etiqueta con la portada. Si hay
+// fotogramas ya girados, la etiqueta gira; si no, se ve quieta.
+component SpinningDisc inherits Rectangle {
+    in property <[image]> frames;
+    in property <int> frame;
+    in property <image> still; // etiqueta quieta, si no hay fotogramas
+    in property <bool> has-still;
+    in property <color> label-color: Palette.accent;
+
+    property <length> label: self.width * 0.37;
+    Image {
+        width: 100%;
+        height: 100%;
+        source: @image-url("../assets/sala/disco.png");
+    }
+    if root.frames.length > 0: Image {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.label;
+        height: root.label;
+        source: root.frames[root.frame];
+    }
+    if root.frames.length == 0: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.label;
+        height: root.label;
+        border-radius: self.width / 2;
+        clip: true;
+        background: root.label-color;
+        if root.has-still: Image {
+            width: 100%;
+            height: 100%;
+            source: root.still;
+            image-fit: cover;
+        }
+    }
+    // Brillo de la etiqueta y el eje.
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.label;
+        height: root.label;
+        border-radius: self.width / 2;
+        border-width: 2px;
+        border-color: #00000066;
+        background: @linear-gradient(135deg, #ffffff1a 0%, #ffffff00 50%);
+    }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: max(5px, root.width * 0.022);
+        height: self.width;
+        border-radius: self.width / 2;
+        background: #d9d4cc;
+        border-width: 1px;
+        border-color: #00000088;
+    }
+}
+
+// Una funda cuadrada con una imagen (o cartón con una nota).
+component ArtSleeve inherits Rectangle {
+    in property <image> source;
+    in property <bool> has-image;
+    border-radius: 3px;
+    clip: true;
+    background: Room.cardboard;
+    drop-shadow-blur: 22px;
+    drop-shadow-offset-y: 10px;
+    drop-shadow-color: #000000b0;
+    if root.has-image: Image {
+        width: 100%;
+        height: 100%;
+        source: root.source;
+        image-fit: cover;
+    }
+    if !root.has-image: Icon {
+        source: Icons.note;
+        size: root.width * 0.36;
+        color: #ffffff40;
+    }
+    Rectangle {
+        background: @linear-gradient(135deg, #ffffff17 0%, #ffffff00 45%);
+        border-width: 1px;
+        border-color: #ffffff17;
+    }
+}
+
+// Un dato de la ficha: su nombre pequeño a la izquierda y el valor.
+component InfoRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    spacing: Space.md;
+    Text {
+        width: 108px;
+        text: root.label;
+        color: Palette.subtle;
+        font-size: Fonts.sm;
+        vertical-alignment: top;
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.value;
+        color: #e8dccb;
+        font-size: Fonts.base;
+        wrap: word-wrap;
+    }
+}
+
+// La sala de una lista. A la izquierda, el mueble con sus discos (las canciones); en el centro,
+// la funda de la canción que suena con el disco a medio salir, girando; al lado, su ficha.
+// Al cambiar de canción, el disco vuelve a su funda, la funda nueva sale del mueble, vuela al
+// centro y el disco sale y empieza a girar (con sus sonidos).
+component RoomView inherits Rectangle {
+    in property <PlaylistItem> room;
+    in property <RoomSong> song; // vacía (id "") si esta lista no suena
+    in property <image> art;
+    in property <bool> has-art;
+    in property <[image]> frames;
+    in property <int> serial; // cambia con cada canción nueva
+    in property <[Spine]> spines;
+    in property <bool> paused;
+    in property <bool> effects;
+    in property <bool> officina;
+    callback back();
+    callback play-list();
+    callback open-queue();
+    callback choose(Spine);
+    callback effect(string);
+
+    // Lo que se ve (cambia a mitad de la animación, no cuando llega la canción).
+    property <RoomSong> shown;
+    property <image> shown-art;
+    property <bool> shown-has-art;
+    property <[image]> shown-frames;
+    property <bool> playing-here: root.shown.id != "";
+    // 0: quieto o girando; 1: el disco vuelve a su funda; 2: la funda nueva vuela al centro;
+    // 3: el disco sale de la funda nueva.
+    property <int> stage;
+    property <int> frame;
+    // El disco de donde sale la funda nueva, y el que eligió el usuario (-1: ninguno).
+    property <int> origin: -1;
+    property <int> chosen: -1;
+    property <int> hover: -1;
+
+    // --- Medidas ---
+    property <length> floor-y: self.height * 0.88;
+    property <length> cube: max(78px, min(118px, self.height * 0.19));
+    property <int> cols: self.width > 1500px ? 3 : 2;
+    property <int> rows: self.height > 640px ? 3 : 2;
+    property <length> frame-w: 8px;
+    property <length> divider: 6px;
+    property <length> case-w: self.cols * self.cube + (self.cols - 1) * self.divider + 2 * self.frame-w;
+    property <length> case-h: self.rows * self.cube + (self.rows - 1) * self.divider + 2 * self.frame-w;
+    property <length> case-x: Space.xl;
+    property <length> case-y: self.floor-y - self.case-h - 12px;
+    property <length> spine-w: 9px;
+    property <int> per-cube: Math.floor((self.cube - 10px) / self.spine-w);
+    property <int> capacity: self.cols * self.rows * self.per-cube;
+    property <int> shown-spines: min(self.capacity, self.spines.length);
+
+    property <length> center-x: self.case-x + self.case-w + Space.xl * 1.5;
+    property <length> avail: self.width - self.center-x - Space.xl;
+    property <length> sleeve: max(170px, min(420px, min(self.height * 0.56, (self.avail - 250px - Space.xl) / 1.5)));
+    property <length> info-w: max(220px, min(440px, self.avail - self.sleeve * 1.5 - Space.xl));
+    // La funda, el disco y la ficha van juntos, centrados en lo que deja el mueble.
+    property <length> group-w: self.sleeve * 1.5 + Space.xl + self.info-w;
+    property <length> sleeve-x: self.center-x + max(0, (self.avail - self.group-w) / 2);
+    property <length> sleeve-y: (self.floor-y - self.sleeve) / 2 + Space.md;
+    property <length> disc: self.sleeve * 0.96;
+    property <length> info-x: self.sleeve-x + self.sleeve * 1.5 + Space.xl;
+    // En ventanas bajas, la ficha se resume.
+    property <bool> compact: self.height < 520px;
+
+    function cube-x(c: int) -> length {
+        root.case-x + root.frame-w + Math.mod(c, root.cols) * (root.cube + root.divider)
+    }
+    function cube-bottom(c: int) -> length {
+        root.case-y + root.frame-w + (Math.floor(c / root.cols) + 1) * root.cube + Math.floor(c / root.cols) * root.divider
+    }
+    function spine-x(k: int) -> length {
+        root.cube-x(Math.floor(k / root.per-cube)) + 5px + Math.mod(k, root.per-cube) * root.spine-w
+    }
+    function spine-h(k: int) -> length {
+        root.cube * 0.84 + Math.mod(k * 37, 9) * 1px
+    }
+    function spine-y(k: int) -> length {
+        root.cube-bottom(Math.floor(k / root.per-cube)) - root.spine-h(k)
+    }
+
+    function swap() {
+        root.shown = root.song;
+        root.shown-art = root.art;
+        root.shown-has-art = root.has-art;
+        root.shown-frames = root.frames;
+        root.frame = 0;
+    }
+    function begin() {
+        // Sin canción antes, o sin animaciones: se muestra al momento.
+        if !root.effects || root.shown.id == "" || root.song.id == "" || root.shown-spines == 0 {
+            root.swap();
+            root.stage = 0;
+            root.chosen = -1;
+            return;
+        }
+        root.origin = root.chosen >= 0 ? root.chosen : Math.mod(root.serial * 7919, root.shown-spines);
+        root.stage = 1;
+        root.effect("guardar");
+        sequence.interval = 380ms;
+        sequence.running = true;
+    }
+
+    init => {
+        root.swap();
+    }
+    changed serial => {
+        root.begin();
+    }
+    // La ficha de la misma canción se completa (llega de yt-dlp después): se actualiza sin animar.
+    changed song => {
+        if root.stage == 0 && root.song.id == root.shown.id {
+            root.shown = root.song;
+        }
+    }
+
+    sequence := Timer {
+        interval: 380ms;
+        running: false;
+        triggered => {
+            if root.stage == 1 {
+                root.stage = 2;
+                root.effect("funda");
+                self.interval = 650ms;
+            } else if root.stage == 2 {
+                root.swap();
+                root.stage = 3;
+                self.interval = 480ms;
+            } else {
+                root.stage = 0;
+                root.chosen = -1;
+                root.effect("aguja");
+                self.running = false;
+            }
+        }
+    }
+    // 33⅓ rpm: 24 fotogramas por vuelta, 13⅓ por segundo. Solo mientras suena.
+    Timer {
+        interval: 75ms;
+        running: root.effects && root.playing-here && !root.paused && root.stage == 0 && root.shown-frames.length > 0;
+        triggered => {
+            root.frame = Math.mod(root.frame + 1, 24);
+        }
+    }
+
+    RoomBackdrop {
+        floor-y: root.floor-y;
+        lamp: 0.2;
+    }
+    // Que los clics no lleguen a la estantería de debajo.
+    TouchArea { }
+
+    // --- El mueble de los discos ---
+    Rectangle {
+        x: root.case-x;
+        y: root.case-y;
+        width: root.case-w;
+        height: root.case-h;
+        border-radius: 3px;
+        background: @linear-gradient(90deg, Room.wood-light 0%, Room.wood 40%, Room.wood-dark 100%);
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: #000000b0;
+    }
+    for c in root.cols * root.rows: Rectangle {
+        x: root.cube-x(c);
+        y: root.cube-bottom(c) - root.cube;
+        width: root.cube;
+        height: root.cube;
+        background: @linear-gradient(180deg, #120c08 0%, #20150e 100%);
+        // Sombra que hace el borde de arriba.
+        Rectangle {
+            height: 10px;
+            background: @linear-gradient(180deg, #00000099 0%, #00000000 100%);
+        }
+    }
+    // Patas.
+    for side in 2: Rectangle {
+        x: root.case-x + 6px + side * (root.case-w - 18px);
+        y: root.case-y + root.case-h;
+        width: 6px;
+        height: 12px;
+        background: Room.wood-dark;
+    }
+    Image {
+        x: root.case-x + root.case-w - self.width * 0.72;
+        y: root.case-y - self.height * 0.66;
+        width: min(150px, root.cube * 1.3);
+        height: self.width * 1.3;
+        source: @image-url("../assets/sala/planta.svg");
+    }
+
+    for spine[k] in root.spines: Rectangle {
+        visible: k < root.capacity;
+        property <bool> lifted: root.hover == k || (root.stage == 1 && root.origin == k) || root.chosen == k;
+        property <bool> gone: root.stage == 2 && root.origin == k;
+        x: root.spine-x(k);
+        y: root.spine-y(k) - (self.lifted ? 14px : 0);
+        width: root.spine-w - 1px;
+        height: root.spine-h(k);
+        opacity: self.gone ? 0 : 1;
+        border-radius: 1px;
+        background: spine.color;
+        animate y, opacity { duration: 160ms; easing: ease-out; }
+        accessible-role: button;
+        accessible-label: "Disco " + spine.title;
+        accessible-action-default => { root.chosen = k; root.choose(spine); }
+        // Filo de luz y una etiqueta pequeña, como en los lomos de verdad.
+        Rectangle {
+            width: 1px;
+            background: #ffffff30;
+        }
+        Rectangle {
+            y: parent.height * 0.22;
+            height: parent.height * 0.18;
+            background: #ffffff22;
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            changed has-hover => {
+                if self.has-hover {
+                    root.hover = k;
+                } else if root.hover == k {
+                    root.hover = -1;
+                }
+            }
+            clicked => {
+                root.chosen = k;
+                root.choose(spine);
+            }
+        }
+    }
+    // El nombre del disco bajo el ratón, sobre el mueble.
+    if root.hover >= 0 && root.hover < root.spines.length: Rectangle {
+        property <Spine> spine: root.spines[root.hover];
+        x: max(Space.xs, min(root.width - self.width - Space.xs, root.spine-x(root.hover) - self.width / 2));
+        y: root.spine-y(root.hover) - self.height - 22px;
+        width: min(320px, tip.preferred-width + 2 * Space.sm);
+        height: tip.preferred-height + 2 * Space.xs;
+        border-radius: Radius.sm;
+        background: #1c1612f0;
+        border-width: 1px;
+        border-color: Room.lamp.with-alpha(0.25);
+        drop-shadow-blur: 12px;
+        drop-shadow-color: #00000099;
+        tip := VerticalLayout {
+            x: Space.sm;
+            y: Space.xs;
+            width: parent.width - 2 * Space.sm;
+            Text {
+                text: spine.title;
+                color: Palette.text;
+                font-size: Fonts.sm;
+                font-weight: Fonts.semibold;
+                overflow: elide;
+            }
+            if spine.artist != "": Text {
+                text: spine.artist;
+                color: Palette.muted;
+                font-size: Fonts.xs;
+                overflow: elide;
+            }
+        }
+    }
+
+    // --- En el centro: la repisa, el disco y la funda ---
+    Rectangle {
+        x: root.sleeve-x - Space.md;
+        y: root.sleeve-y + root.sleeve;
+        width: root.sleeve * 1.5 + 2 * Space.md;
+        height: 12px;
+        border-radius: 2px;
+        background: @linear-gradient(180deg, Room.wood-light 0%, Room.wood 30%, Room.wood-dark 100%);
+        drop-shadow-blur: 14px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: #000000b0;
+    }
+    // Lo de la canción anterior se aparta mientras vuela la nueva.
+    property <bool> stepping-aside: root.stage == 2;
+    SpinningDisc {
+        width: root.disc;
+        height: root.disc;
+        x: root.sleeve-x + (root.sleeve - self.width) / 2 + (root.stage == 1 || root.stage == 2 ? root.sleeve * 0.02 : root.playing-here ? root.sleeve * 0.5 : root.sleeve * 0.16);
+        y: root.sleeve-y + (root.sleeve - self.height) / 2;
+        opacity: root.stepping-aside ? 0 : 1;
+        animate x { duration: 420ms; easing: ease-in-out; }
+        animate opacity { duration: 200ms; }
+        frames: root.playing-here ? root.shown-frames : [];
+        frame: root.frame;
+        still: root.playing-here ? root.shown-art : root.room.cover;
+        has-still: root.playing-here ? root.shown-has-art : root.room.has-cover;
+        label-color: root.officina ? Palette.officina : Palette.accent;
+    }
+    ArtSleeve {
+        x: root.sleeve-x;
+        y: root.sleeve-y + (root.stepping-aside ? 24px : 0);
+        width: root.sleeve;
+        height: root.sleeve;
+        opacity: root.stepping-aside ? 0 : 1;
+        animate y, opacity { duration: 240ms; easing: ease-in; }
+        source: root.playing-here ? root.shown-art : root.room.cover;
+        has-image: root.playing-here ? root.shown-has-art : root.room.has-cover;
+    }
+    // La funda nueva: sale del disco elegido del mueble y vuela al centro.
+    Rectangle {
+        property <bool> flying: root.stage == 2 || root.stage == 3;
+        x: self.flying ? root.sleeve-x : root.spine-x(max(0, root.origin));
+        y: self.flying ? root.sleeve-y : root.spine-y(max(0, root.origin));
+        width: self.flying ? root.sleeve : root.spine-w;
+        height: self.flying ? root.sleeve : root.cube * 0.84;
+        opacity: self.flying ? 1 : 0;
+        animate x, y, width, height { duration: 600ms; easing: ease-in-out; }
+        animate opacity { duration: 120ms; }
+        // Encima de la funda del centro mientras sale el disco; luego desaparece sin animarse
+        // (la del centro ya muestra lo mismo debajo).
+        visible: root.stage != 0;
+        ArtSleeve {
+            source: root.art;
+            has-image: root.has-art;
+        }
+    }
+
+    // --- La ficha ---
+    VerticalLayout {
+        x: root.info-x;
+        y: Space.xl;
+        width: root.info-w;
+        height: root.floor-y - Space.xl;
+        alignment: center;
+        spacing: Space.sm;
+        opacity: root.stage == 1 || root.stage == 2 ? 0 : 1;
+        animate opacity { duration: 220ms; }
+
+        Text {
+            text: !root.playing-here ? "LISTA" : root.paused ? "EN PAUSA" : "AHORA SUENA";
+            color: root.officina ? Palette.officina : Palette.accent;
+            font-size: Fonts.xs;
+            font-weight: Fonts.bold;
+            letter-spacing: 1.5px;
+        }
+        Text {
+            text: root.playing-here ? root.shown.title : root.room.name;
+            color: Palette.text;
+            font-size: root.compact ? 22px : 28px;
+            font-weight: Fonts.bold;
+            wrap: word-wrap;
+            overflow: elide;
+            max-height: root.compact ? 2 * 28px : 3 * 36px;
+        }
+        Text {
+            text: root.playing-here ? root.shown.artists : root.room.subtitle;
+            color: #e8d2b4;
+            font-size: Fonts.md;
+            wrap: word-wrap;
+        }
+        Rectangle {
+            height: 1px;
+            background: Room.lamp.with-alpha(0.22);
+        }
+        if root.playing-here: VerticalLayout {
+            spacing: Space.xs;
+            if root.shown.album != "": InfoRow {
+                label: "Álbum";
+                value: root.shown.album;
+            }
+            if root.shown.date != "": InfoRow {
+                label: root.shown.date-label;
+                value: root.shown.date;
+            }
+            if root.shown.duration != "": InfoRow {
+                label: "Duración";
+                value: root.shown.duration;
+            }
+            if root.shown.channel != "" && !root.compact: InfoRow {
+                label: "Canal";
+                value: root.shown.channel;
+            }
+            if root.shown.views != "" && !root.compact: InfoRow {
+                label: "Reproducciones";
+                value: root.shown.views;
+            }
+            if root.shown.place != "": InfoRow {
+                label: "En la lista";
+                value: root.shown.place;
+            }
+        }
+        if !root.playing-here: Text {
+            text: "Elige un disco del mueble para empezar por esa canción, o reproduce la lista al azar.";
+            color: Palette.muted;
+            font-size: Fonts.base;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            padding-top: Space.sm;
+            alignment: start;
+            spacing: Space.xs;
+            PillButton {
+                // Sigue a la lista (lo que hará el clic), aunque la ficha aún no haya llegado.
+                text: root.room.playing ? "Detener la lista" : "Reproducir la lista";
+                accent: true;
+                clicked => { root.play-list(); }
+            }
+            if root.room.playing: PillButton {
+                text: "Ver cola";
+                clicked => { root.open-queue(); }
+            }
+        }
+    }
+
+    // --- Arriba: volver y el nombre de la lista ---
+    HorizontalLayout {
+        x: Space.md;
+        y: Space.md;
+        height: Sizes.control;
+        spacing: Space.xs;
+        IconButton {
+            icon: Icons.back;
+            label: "Volver a la estantería";
+            clicked => { root.back(); }
+        }
+        Text {
+            text: root.room.name;
+            color: Palette.muted;
+            font-size: Fonts.sm;
+            vertical-alignment: center;
+            overflow: elide;
+            max-width: 420px;
+        }
+    }
+}
+
 // Botón pequeño de texto en píldora (minutos del temporizador).
 component Chip inherits Rectangle {
     in property <string> text;
@@ -960,6 +1590,18 @@ export component Vestigium inherits Window {
     // La sala de una lista, abierta encima de la estantería.
     in-out property <PlaylistItem> room;
     in-out property <bool> room-open;
+    in property <RoomSong> room-song;
+    in property <image> room-art;
+    in property <bool> room-has-art;
+    in property <[image]> room-frames;
+    in property <int> room-serial;
+    in property <[Spine]> room-spines;
+    // Animaciones y sonidos de la sala (preferencia).
+    in-out property <bool> effects: true;
+    callback room-shown(string); // id de la lista cuya sala se abre ("" al cerrarla)
+    callback choose-song(string, Spine); // lista, disco elegido
+    callback effect(string);
+    callback set-effects(bool);
     // La funda elegida con el teclado (-1: ninguna; playlists.length: el hueco «+»).
     in-out property <int> selected: -1;
     in-out property <string> url-text;
@@ -1044,6 +1686,8 @@ export component Vestigium inherits Window {
     }
 
     function open-room(item: PlaylistItem) {
+        // Primero se avisa (limpia los datos de otra sala) y luego se abre.
+        root.room-shown(item.id);
         root.room = item;
         root.room-open = true;
         root.selected = -1;
@@ -1061,6 +1705,7 @@ export component Vestigium inherits Window {
     }
     changed room-open => {
         if !self.room-open {
+            root.room-shown("");
             keys.focus();
         }
     }
@@ -1289,6 +1934,8 @@ export component Vestigium inherits Window {
 
                     width: 100%;
                     height: 100%;
+                    // Tapada por la sala: el renderizador dibuja también lo que queda debajo.
+                    visible: !root.room-open;
                     content-width: self.width;
                     content-height: self.grid-top + self.rows * self.row-height + Space.md;
 
@@ -1371,103 +2018,32 @@ export component Vestigium inherits Window {
                     }
                 }
 
-                // La sala de una lista, encima de la estantería. Por ahora: su funda sobre un
-                // estante, el disco (que sale al sonar) y cómo reproducirla.
-                if root.room-open: Rectangle {
-                    property <length> art: min(340px, self.height * 0.56, self.width * 0.34);
-                    property <length> text-width: min(360px, self.width - self.art * 1.45 - 3 * Space.xl);
-                    property <length> left: (self.width - self.art * 1.45 - Space.xl - self.text-width) / 2;
-                    property <length> top: (self.height - self.art) / 2 - Space.md;
-
+                // La sala de una lista, encima de la estantería.
+                if root.room-open: RoomView {
                     opacity: 0;
                     init => { self.opacity = 1; }
                     animate opacity { duration: 180ms; easing: ease-out; }
-                    background: @linear-gradient(180deg, Room.wall-top 0%, Room.wall-bottom 100%);
-
-                    // Que los clics no lleguen a la estantería de debajo.
-                    TouchArea {
-                        clicked => { keys.focus(); }
+                    room: root.room;
+                    song: root.room-song;
+                    art: root.room-art;
+                    has-art: root.room-has-art;
+                    frames: root.room-frames;
+                    serial: root.room-serial;
+                    spines: root.room-spines;
+                    paused: root.now-paused;
+                    effects: root.effects;
+                    officina: root.experimental;
+                    back => { root.room-open = false; }
+                    play-list => {
+                        keys.focus();
+                        root.play(root.room.id);
                     }
-                    Rectangle {
-                        x: (parent.width - self.width) / 2;
-                        y: -self.height * 0.45;
-                        width: max(900px, parent.width);
-                        height: self.width * 0.7;
-                        background: @radial-gradient(circle, Room.lamp.with-alpha(0.2) 0%, Room.lamp.with-alpha(0.06) 40%, Room.lamp.with-alpha(0) 70%);
+                    open-queue => { root.open-queue(); }
+                    choose(spine) => {
+                        keys.focus();
+                        root.choose-song(root.room.id, spine);
                     }
-
-                    IconButton {
-                        x: Space.md;
-                        y: Space.md;
-                        icon: Icons.back;
-                        label: "Volver a la estantería";
-                        clicked => { root.room-open = false; }
-                    }
-
-                    Rectangle {
-                        x: Space.xs;
-                        y: parent.top + parent.art;
-                        width: parent.width - 2 * Space.xs;
-                        height: Room.plank;
-                        border-radius: 2px;
-                        background: @linear-gradient(180deg, Room.wood-light 0%, Room.wood 22%, Room.wood-dark 100%);
-                        drop-shadow-blur: 14px;
-                        drop-shadow-offset-y: 8px;
-                        drop-shadow-color: #000000b0;
-                    }
-                    Vinyl {
-                        officina: root.experimental;
-                        width: parent.art * 0.92;
-                        height: self.width;
-                        x: parent.left + (root.room.playing ? parent.art * 0.45 : parent.art * 0.06);
-                        y: parent.top + parent.art * 0.04;
-                        animate x { duration: 500ms; easing: ease-out; }
-                    }
-                    SleeveArt {
-                        x: parent.left;
-                        y: parent.top;
-                        width: parent.art;
-                        height: parent.art;
-                        item: root.room;
-                    }
-
-                    VerticalLayout {
-                        x: parent.left + parent.art * 1.45 + Space.xl;
-                        y: parent.top;
-                        width: parent.text-width;
-                        height: parent.art;
-                        alignment: center;
-                        spacing: Space.sm;
-                        Text {
-                            text: root.room.name;
-                            color: Palette.text;
-                            font-size: Fonts.xl;
-                            font-weight: Fonts.bold;
-                            wrap: word-wrap;
-                        }
-                        Text {
-                            text: root.room.playing ? "Sonando" + (root.room.subtitle != "" ? " · " + root.room.subtitle : "") : root.room.subtitle;
-                            color: Palette.muted;
-                            font-size: Fonts.base;
-                        }
-                        HorizontalLayout {
-                            padding-top: Space.sm;
-                            alignment: start;
-                            spacing: Space.xs;
-                            PillButton {
-                                text: root.room.playing ? "Detener la lista" : "Reproducir la lista";
-                                accent: true;
-                                clicked => {
-                                    keys.focus();
-                                    root.play(root.room.id);
-                                }
-                            }
-                            if root.room.playing: PillButton {
-                                text: "Ver cola";
-                                clicked => { root.open-queue(); }
-                            }
-                        }
-                    }
+                    effect(name) => { root.effect(name); }
                 }
             }
 
@@ -1695,6 +2271,14 @@ export component Vestigium inherits Window {
                             text: "Igualar volumen";
                             checked <=> root.normalize;
                             toggled => { root.set-normalize(self.checked); }
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: Space.sm;
+                        AccentCheckBox {
+                            text: "Animaciones y sonidos";
+                            checked <=> root.effects;
+                            toggled => { root.set-effects(self.checked); }
                         }
                     }
                     Rectangle { height: 1px; background: Palette.line; }
