@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="56" height="112" viewBox="0 0 56 112">
+  <!-- Papel de pared de la sala (se repite). Generado por generar-sala.py -->
+  <rect width="56" height="112" fill="#000" fill-opacity="0"/>
+  <rect x="0" width="1" height="112" fill="#ffd9a8" fill-opacity=".05"/>
+  <rect x="27.5" width="1" height="112" fill="#ffd9a8" fill-opacity=".025"/>
+  <g fill="#ffd9a8" fill-opacity=".03">
+    <path d="M28 14c6 6 6 14 0 20c-6-6-6-14 0-20z"/>
+    <path d="M28 34c-7 1-12-3-14-9c7-1 12 3 14 9z"/>
+    <path d="M28 34c7 1 12-3 14-9c-7-1-12 3-14 9z"/>
+    <path d="M0 70c6 6 6 14 0 20c-6-6-6-14 0-20z"/>
+    <path d="M56 70c6 6 6 14 0 20c-6-6-6-14 0-20z"/>
+  </g>
+</svg>
