@@ -183,11 +183,12 @@ esté abierto encima y la **barra espaciadora** pausa y reanuda. Cada sección l
 - **Arriba**: el campo para pegar el enlace de una lista (clic derecho para pegar).
 - **Tabularium**: tus listas. ▶ reproduce o detiene; su menú ⋯ cambia el nombre o la imagen,
   o la elimina.
-- **Barra inferior**: a la izquierda, portada y título de la canción; en el centro, detener,
-  anterior, pausa, siguiente y el temporizador; a la derecha, la cola, el volumen y las
-  opciones. Un clic en la portada, el título o el botón de la cola abre la **cola**: un clic en
-  una canción salta a ella (si aún no estaba precargada tarda 2–4 s, lo que se tarda en
-  pedírsela a YouTube).
+- **Barra inferior**: a la izquierda, portada, título y artista; en el centro, detener,
+  anterior, pausa, siguiente y el temporizador, y debajo la **barra de progreso** (un clic o
+  arrastrar avanza); a la derecha, la cola, el volumen y las opciones. Un clic en la portada,
+  el título o el botón de la cola abre la **cola**, con artista y duración de cada canción y un
+  buscador: un clic en una canción salta a ella (si aún no estaba precargada tarda 2–4 s, lo
+  que se tarda en pedírsela a YouTube).
 - **Opciones de la barra** (⋮) y la luna: «Igualar volumen» y temporizador (15, 30, 60 o
   90 min); la barra indica cuánto falta para que se apague. El temporizador lo lleva el
   motor, así que funciona con la ventana cerrada.

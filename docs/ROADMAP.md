@@ -68,15 +68,15 @@ experimental, no una lista más.
 | 1.3 | ~~Escala grande: letra base de 15–16 px, controles de 40–48 px, ventana mínima de 960×600 y pantalla completa con F11~~ | hecho en `dev` (2026-12-16): capturas a 960×600, 1200×760, 1920×1080 y pantalla completa a 2560×1440; tests de F11 y Esc |
 | 1.4 | ~~Un solo juego de iconos con licencia libre (p. ej. Material Symbols, Apache 2.0)~~ | hecho en `dev` (2026-12-16): Material Symbols Rounded en `ui/signa.slint` |
 
-## Fase 2 — Lo que le falta a la barra
+## Fase 2 — Lo que le falta a la barra (hecha en `dev`)
 
 | Paso | Qué | Cómo se verifica |
 |---|---|---|
-| 2.1 | **Barra espaciadora: pausa y reanuda** en toda la ventana, salvo mientras escribes en un campo de texto. Hoy no hace nada | test de teclas; probarlo con el cursor en el campo del enlace y fuera |
-| 2.2 | Guardar artista y duración de cada canción (yt-dlp ya los da) | `vestigium queue` los muestra |
-| 2.3 | Posición y avance en el motor (`vestigium seek`) | `vestigium seek 1:30` salta a 1:30 |
-| 2.4 | **Barra de progreso** en la barra inferior, con el tiempo que lleva y el total; un clic o arrastrar avanza. La posición se lee una vez por segundo y solo con la ventana abierta | captura; tests de clics; CPU con la ventana abierta y en reposo |
-| 2.5 | Buscar canciones dentro de una lista, por título o artista, sin distinguir tildes ni mayúsculas | filtrar las 3301 canciones de «Little Piece Of Me» al escribir, sin trabas |
+| 2.1 | ~~**Barra espaciadora: pausa y reanuda** en toda la ventana, salvo mientras escribes en un campo de texto. Hoy no hace nada~~ | hecho en `dev` (2026-12-17): test de teclas; en el campo escribe y fuera pausa |
+| 2.2 | ~~Guardar artista y duración de cada canción (yt-dlp ya los da)~~ | hecho en `dev` (2026-12-17): `vestigium queue` muestra «Maluma: Tiny Desk Concert · NPR Music (21:38)» |
+| 2.3 | ~~Posición y avance en el motor (`vestigium seek`)~~ | hecho en `dev` (2026-12-17): `seek 1:30`, `+60` y `-30` probados con el motor sin sonido |
+| 2.4 | ~~**Barra de progreso** en la barra inferior, con el tiempo que lleva y el total; un clic o arrastrar avanza. La posición se lee una vez por segundo y solo con la ventana abierta~~ | hecho en `dev` (2026-12-17): captura con el motor real; tests de clics; mientras suena, 27 MB y 0,1 % de CPU |
+| 2.5 | ~~Buscar canciones dentro de una lista, por título o artista, sin distinguir tildes ni mayúsculas~~ | hecho en `dev` (2026-12-17), en la cola: 3301 canciones en menos de 20 ms; tests de clics |
 
 ## Fase 3 — La estantería (el inicio)
 

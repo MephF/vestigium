@@ -34,8 +34,8 @@ pendiente (qué es y cómo se verifica) está en la [hoja de ruta](docs/ROADMAP.
 - 🔧 2.1 La barra espaciadora pausa y reanuda
 - 🔧 2.2 Guardar artista y duración de cada canción
 - 🔧 2.3 Avanzar a un momento de la canción (`vestigium seek`)
-- ⬜ 2.4 Barra de progreso con tiempos en la barra inferior; un clic o arrastrar avanza
-- ⬜ 2.5 Buscar canciones dentro de una lista
+- 🔧 2.4 Barra de progreso con tiempos en la barra inferior; un clic o arrastrar avanza
+- 🔧 2.5 Buscar canciones dentro de una lista (por ahora en la cola; la sala y «Ahora suena» lo reutilizan)
 
 ### Fase 3: la estantería (el inicio)
 - ⬜ 3.1 Tus listas como fundas cuadradas en estantes de madera, en vez de una lista vertical
@@ -99,6 +99,8 @@ pendiente (qué es y cómo se verifica) está en la [hoja de ruta](docs/ROADMAP.
 - 🔧 **La barra espaciadora pausa y reanuda** en la ventana. Mientras escribes un enlace, escribe un espacio; Enter, Esc o un clic fuera sacan el cursor del campo.
 - 🔧 **Artista y duración de cada canción**, guardados con la lista. `vestigium queue` los muestra.
 - 🔧 **`vestigium seek`** va a un momento de la canción (`1:30`, `90`, `+10`, `-10`), y `vestigium status` muestra por dónde va.
+- 🔧 **Barra de progreso** bajo los controles, con el tiempo que lleva y el total; un clic o arrastrar avanza. Debajo del título va el artista.
+- 🔧 **La cola muestra el artista y la duración** de cada canción, y tiene un **buscador** por título o artista que no distingue tildes ni mayúsculas.
 - 🔧 Al arrancar borra el lanzador y el icono que dejó ytm-lite si se instaló a mano.
 - 🔧 Este historial de cambios.
 
