@@ -177,15 +177,21 @@ vestigium add <url> [--name <texto>] | list | remove <id>
 
 Pensada para PC, al estilo de Spotify: se abre a 1200×760 y no baja de 960×600. **F11** pone y
 quita la pantalla completa (también el botón ⛶ de arriba a la derecha) y **Esc** cierra lo que
-esté abierto encima y la **barra espaciadora** pausa y reanuda. Cada sección lleva su nombre en latín y en español debajo: *Tabularium*
-(tu colección), *Ordo* (la cola) y *Somnus* (el temporizador).
+esté abierto encima y la **barra espaciadora** pausa y reanuda. Cada sección lleva su nombre
+en latín y en español debajo: *Tabularium* (tu estantería), *Ordo* (la cola) y *Somnus* (el
+temporizador).
 
 - **Arriba**: el campo para pegar el enlace de una lista (clic derecho para pegar).
-- **Tabularium**: tus listas. ▶ reproduce o detiene; su menú ⋯ cambia el nombre o la imagen,
-  o la elimina.
+- **Tabularium, la estantería**: cada lista es una funda de pie sobre un estante de madera; la
+  que suena tiene el disco asomando. Al pasar el ratón aparece ▶, que reproduce o detiene sin
+  entrar; su menú ⋯ cambia el nombre o la imagen, o la elimina. El hueco «+» del final lleva
+  al campo del enlace. Con el teclado, las **flechas** eligen una funda y **Enter** la abre.
+- **La sala de una lista**: un clic en su funda la abre, con «Reproducir la lista» (o
+  «Detener») y «Ver cola». La flecha de arriba o **Esc** vuelven a la estantería.
 - **Barra inferior**: a la izquierda, portada, título y artista; en el centro, detener,
   anterior, pausa, siguiente y el temporizador, y debajo la **barra de progreso** (un clic o
-  arrastrar avanza); a la derecha, la cola, el volumen y las opciones. Un clic en la portada,
+  arrastrar avanza); a la derecha, la cola, el volumen (suena al momento mientras lo
+  arrastras) y las opciones. Un clic en la portada,
   el título o el botón de la cola abre la **cola**, con artista y duración de cada canción y un
   buscador: un clic en una canción salta a ella (si aún no estaba precargada tarda 2–4 s, lo
   que se tarda en pedírsela a YouTube).

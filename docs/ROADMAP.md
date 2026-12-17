@@ -78,14 +78,14 @@ experimental, no una lista más.
 | 2.4 | ~~**Barra de progreso** en la barra inferior, con el tiempo que lleva y el total; un clic o arrastrar avanza. La posición se lee una vez por segundo y solo con la ventana abierta~~ | hecho en `dev` (2026-12-17): captura con el motor real; tests de clics; mientras suena, 27 MB y 0,1 % de CPU |
 | 2.5 | ~~Buscar canciones dentro de una lista, por título o artista, sin distinguir tildes ni mayúsculas~~ | hecho en `dev` (2026-12-17), en la cola: 3301 canciones en menos de 20 ms; tests de clics |
 
-## Fase 3 — La estantería (el inicio)
+## Fase 3 — La estantería (el inicio) (hecha en `dev`)
 
 | Paso | Qué | Cómo se verifica |
 |---|---|---|
-| 3.1 | **Tus listas como fundas cuadradas** en estantes de madera, en una cuadrícula que se adapta al ancho, con el nombre y el número de canciones debajo. Se eligen con el ratón o con el teclado | capturas a 960×600, 1080p y 1440p; desplazamiento suave con 20 listas |
-| 3.2 | La que suena tiene el disco asomando por un lado de su funda | captura |
-| 3.3 | Cada funda tiene su ▶ (reproduce sin entrar) y su menú ⋯ (nombre, imagen, eliminar). Al final de la estantería, un hueco con «+» para añadir una lista | tests de clics |
-| 3.4 | Un clic en una funda abre su sala de vinilos, con una transición corta; Esc o la flecha de volver regresan a la estantería | tests de clics |
+| 3.1 | ~~**Tus listas como fundas cuadradas** en estantes de madera, en una cuadrícula que se adapta al ancho, con el nombre y el número de canciones debajo. Se eligen con el ratón o con el teclado~~ | hecho en `dev` (2026-12-17): capturas a 960×600, 1920×1000 y 2560×1440; 20 listas con desplazamiento; test de flechas |
+| 3.2 | ~~La que suena tiene el disco asomando por un lado de su funda~~ | hecho en `dev` (2026-12-17): captura; el disco lleva un filo iluminado para verse sobre la pared |
+| 3.3 | ~~Cada funda tiene su ▶ (reproduce sin entrar) y su menú ⋯ (nombre, imagen, eliminar). Al final de la estantería, un hueco con «+» para añadir una lista~~ | hecho en `dev` (2026-12-17): tests de clics de ▶, ⋯ y «+» |
+| 3.4 | ~~Un clic en una funda abre su sala de vinilos, con una transición corta; Esc o la flecha de volver regresan a la estantería~~ | hecho en `dev` (2026-12-17): tests de clics (abrir, reproducir, Esc, flecha, Enter); la sala sigue a su lista |
 
 ## Fase 4 — La sala de vinilos
 
