@@ -1,9 +1,10 @@
 //! Muestra de la ventana con datos de prueba, para revisar el diseño sin el motor ni sonido.
 //! No se instala: solo sirve para hacer capturas mientras se trabaja en la interfaz.
 //!
-//!     cargo run --example muestra [vacia|estanteria|sala|cola|desinstalar|acerca|officina|completa] [ANCHOxALTO]
+//!     cargo run --example muestra [vacia|estanteria|sala|sala-lista|cola|desinstalar|acerca|officina|completa] [ANCHOxALTO]
 //!
-//! `estanteria` llena la estantería con 20 listas; `sala` abre la sala de la que suena.
+//! `estanteria` llena la estantería con 20 listas; `sala` abre la sala de la que suena y
+//! `sala-lista` la de una que no suena.
 //!
 //! Las portadas salen de la caché de Vestigium, si las hay.
 
@@ -14,6 +15,79 @@ slint::include_modules!();
 fn cover(dir: &str, id: &str) -> Option<Image> {
     let home = std::env::var("HOME").ok()?;
     Image::load_from_path(format!("{home}/.cache/vestigium/{dir}/{id}.jpg").as_ref()).ok()
+}
+
+/// La sala con datos de prueba: la ficha de una canción, su portada girada y 40 discos.
+fn room(ui: &Vestigium, playing: bool) {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let thumbs = std::path::Path::new(&home).join(".cache/vestigium/thumbs");
+    let covers: Vec<std::path::PathBuf> = std::fs::read_dir(&thumbs)
+        .map(|d| d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "jpg")).collect())
+        .unwrap_or_default();
+    fn set_art(ui: &Vestigium, file: Option<&std::path::PathBuf>) {
+        if let Some(square) = file.and_then(|f| vestigium::imago::decode(f)).map(|b| vestigium::imago::square(&b, 480))
+        {
+            let frames: Vec<Image> =
+                vestigium::imago::label_frames(&square, 128).into_iter().map(Image::from_rgba8).collect();
+            ui.set_room_frames(ModelRc::new(VecModel::from(frames)));
+            ui.set_room_art(Image::from_rgba8(square));
+            ui.set_room_has_art(true);
+        }
+    }
+    if playing {
+        set_art(ui, covers.first());
+        // MUESTRA_CAMBIO=1: a los 2,5 s cambia de canción, para ver la animación.
+        if std::env::var_os("MUESTRA_CAMBIO").is_some() {
+            let weak = ui.as_weak();
+            let next = covers.get(1).cloned();
+            slint::Timer::single_shot(std::time::Duration::from_millis(2500), move || {
+                let Some(ui) = weak.upgrade() else { return };
+                set_art(&ui, next.as_ref());
+                ui.set_room_song(RoomSong {
+                    id: "otra".into(),
+                    title: "La Leyenda Del Hada Y El Mago".into(),
+                    artists: "Rata Blanca".into(),
+                    album: "Magos, Espadas y Rosas".into(),
+                    date_label: "Año".into(),
+                    date: "1990".into(),
+                    duration: "5:54".into(),
+                    place: "Canción 6 de 40".into(),
+                    ..Default::default()
+                });
+                ui.set_room_serial(2);
+                // Señal para quien captura la animación: empieza ahora.
+                eprintln!("cambio");
+            });
+        }
+        ui.set_room_song(RoomSong {
+            id: "lmFPBG0wtYI".into(),
+            title: "Estoy Bien".into(),
+            artists: "Panther".into(),
+            album: "".into(),
+            date_label: "Salió el".into(),
+            date: "11 de octubre de 2020".into(),
+            duration: "2:48".into(),
+            channel: "".into(),
+            views: "2,3 M".into(),
+            place: "Canción 5 de 40".into(),
+        });
+        ui.set_room_serial(1);
+    }
+    let titles = ["Tiny Desk Concert", "Estoy Bien", "La Leyenda Del Hada Y El Mago", "Canción del Mariachi", "Lluvia"];
+    let spines: Vec<Spine> = (0..40)
+        .map(|i| {
+            let id = format!("v{i}");
+            let (r, g, b) = vestigium::imago::spine_color(&id);
+            Spine {
+                id: id.into(),
+                title: format!("{} {}", titles[i % titles.len()], i + 1).into(),
+                artist: "NPR Music".into(),
+                color: slint::Color::from_rgb_u8(r, g, b),
+                index: i as i32,
+            }
+        })
+        .collect();
+    ui.set_room_spines(ModelRc::new(VecModel::from(spines)));
 }
 
 fn main() {
@@ -69,9 +143,12 @@ fn main() {
                 }
             })
             .collect();
-        if mode == "sala" {
-            ui.set_room(items[0].clone());
+        if mode == "sala" || mode == "sala-lista" {
+            // `sala`: la de la lista que suena; `sala-lista`: la de otra, sin canción.
+            let item = if mode == "sala" { items[0].clone() } else { items[1].clone() };
+            ui.set_room(item);
             ui.set_room_open(true);
+            room(&ui, mode == "sala");
         }
         ui.set_playlists(ModelRc::new(VecModel::from(items)));
 
