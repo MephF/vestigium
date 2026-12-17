@@ -304,7 +304,7 @@ fn apply(ui: &Vestigium, now: Option<NowPlaying>) {
                     ui.set_now_cover(image.unwrap_or_default());
                     shown.cover = n.cover;
                 }
-                if shown.volume != n.volume {
+                if shown.volume != n.volume && !ui.get_volume_held() {
                     if let Some(v) = n.volume {
                         ui.set_now_volume(v as f32);
                     }
@@ -377,6 +377,39 @@ fn close_queue(ui: &Vestigium) {
     ui.set_queue(ModelRc::default());
     SHOWN.with_borrow_mut(|shown| shown.queue = None);
     *SAVED.lock().unwrap() = None;
+}
+
+/// Volumen al momento mientras se arrastra el deslizador: cada valor va directo al mpv del motor
+/// por su socket, sin lanzar un proceso por cada píxel. Si llegan varios juntos solo se manda el
+/// último, así nunca se acumula retraso. El motor lo guarda al ver el cambio.
+fn volume_preview() -> tokio::sync::mpsc::UnboundedSender<f32> {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<f32>();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+        let Ok(runtime) = runtime else { return };
+        let paths = custos::paths();
+        runtime.block_on(async move {
+            let mut mpv = None;
+            while let Some(mut volume) = rx.recv().await {
+                while let Ok(newer) = rx.try_recv() {
+                    volume = newer;
+                }
+                let set = serde_json::json!(["set_property", "volume", volume.round()]);
+                // La conexión se reutiliza; si el motor se reinició, se reconecta una vez.
+                for _ in 0..2 {
+                    if mpv.is_none() {
+                        mpv = custos::connect(&paths).await;
+                    }
+                    let Some(m) = &mpv else { break };
+                    if m.command(set.clone()).await.is_ok() {
+                        break;
+                    }
+                    mpv = None;
+                }
+            }
+        });
+    });
+    tx
 }
 
 fn watch_engine(ui: &Vestigium) {
@@ -653,6 +686,10 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
     ui.on_set_volume(|volume| run_engine(["volume".to_owned(), volume.round().to_string()]));
+    let preview = volume_preview();
+    ui.on_preview_volume(move |volume| {
+        let _ = preview.send(volume);
+    });
     ui.on_seek(|seconds| run_engine(["seek".to_owned(), format!("{:.1}", seconds.max(0.0))]));
     ui.on_set_normalize(|on| run_engine(["normalize", if on { "on" } else { "off" }]));
     ui.on_set_sleep(|minutes| {
@@ -674,6 +711,7 @@ fn main() -> Result<(), slint::PlatformError> {
 mod tests {
     use super::*;
     use i_slint_backend_testing::ElementHandle;
+    use slint::LogicalPosition;
     use slint::platform::{Key, PointerEventButton, WindowEvent};
     use std::rc::Rc;
 
@@ -737,6 +775,7 @@ mod tests {
         record!(on_set_sleep, "sleep", minutes);
         record!(on_set_normalize, "normalize", on);
         record!(on_set_volume, "volume", volume);
+        record!(on_preview_volume, "preview", volume);
         record!(on_seek, "seek", seconds);
         record!(on_filter_queue, "filter", text);
         // Como en main(): abrir y cerrar paneles cambia lo que se ve.
@@ -860,8 +899,27 @@ mod tests {
         // Un clic en medio del deslizador de la barra pone el volumen a la mitad.
         ui.set_now_volume(80.0);
         click(&ui, "Volumen").await;
-        expect(&calls, "deslizador de volumen", &["volume 50"]);
+        expect(&calls, "deslizador de volumen", &["preview 50", "volume 50"]);
         assert_eq!(ui.get_now_volume(), 50.0);
+        // Arrastrar: cada paso suena al momento, antes de soltar; mientras se sostiene, el
+        // programa sabe que no debe mover el deslizador.
+        {
+            let slider = find(&ui, "Volumen");
+            let (pos, size) = (slider.absolute_position(), slider.size());
+            let at = |fraction: f32| {
+                LogicalPosition::new(pos.x + 7.0 + (size.width - 14.0) * fraction, pos.y + size.height / 2.0)
+            };
+            let w = ui.window();
+            w.dispatch_event(WindowEvent::PointerMoved { position: at(0.5) });
+            w.dispatch_event(WindowEvent::PointerPressed { position: at(0.5), button: PointerEventButton::Left });
+            assert!(ui.get_volume_held());
+            w.dispatch_event(WindowEvent::PointerMoved { position: at(0.7) });
+            w.dispatch_event(WindowEvent::PointerMoved { position: at(0.9) });
+            expect(&calls, "arrastrar el volumen", &["preview 70", "preview 90"]);
+            w.dispatch_event(WindowEvent::PointerReleased { position: at(0.9), button: PointerEventButton::Left });
+            expect(&calls, "soltar el volumen", &["volume 90"]);
+            assert!(!ui.get_volume_held());
+        }
         click(&ui, "Opciones de reproducción").await;
         click(&ui, "Igualar volumen").await;
         expect(&calls, "marcar igualar volumen", &["normalize true"]);

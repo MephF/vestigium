@@ -237,6 +237,11 @@ component AccentSlider inherits Rectangle {
     in property <float> maximum: 100;
     in property <float> step: 5;
     in property <string> label;
+    // Mientras se arrastra: el programa no debe mover el deslizador por su cuenta.
+    out property <bool> held: touch.pressed;
+    // Cada cambio, al momento (al pulsar y al arrastrar).
+    callback changed(float);
+    // El valor final, al soltar (también con la rueda o el teclado).
     callback released(float);
 
     height: 24px;
@@ -256,7 +261,11 @@ component AccentSlider inherits Rectangle {
         root.released(root.value);
     }
     function set-from(x: length) {
-        root.value = Math.round(max(0, min(root.maximum, (x - 7px) / (root.width - 14px) * root.maximum)));
+        let v = Math.round(max(0, min(root.maximum, (x - 7px) / (root.width - 14px) * root.maximum)));
+        if v != root.value {
+            root.value = v;
+            root.changed(v);
+        }
     }
 
     track := Rectangle {
@@ -829,6 +838,9 @@ export component Vestigium inherits Window {
     callback jump(int);
     callback filter-queue(string);
     callback set-volume(float);
+    // Mientras se arrastra el volumen: cada valor, para oírlo al momento.
+    callback preview-volume(float);
+    out property <bool> volume-held;
     callback set-normalize(bool);
     callback set-sleep(int);
     callback seek(float);
@@ -945,8 +957,10 @@ export component Vestigium inherits Window {
 
                 VerticalLayout {
                     alignment: center;
+                    // Hasta 560 px; en ventanas estrechas cede espacio antes que los lados.
                     HorizontalLayout {
-                        width: min(560px, root.width - 560px);
+                        preferred-width: 560px;
+                        max-width: 560px;
                         spacing: Space.xs;
                         url-field := PillInput {
                             horizontal-stretch: 1;
@@ -1030,11 +1044,13 @@ export component Vestigium inherits Window {
                         spanish: "Tu colección · " + (root.playlists.length == 1 ? "1 lista" : root.playlists.length + " listas");
                     }
 
-                    if root.message != "": Text {
-                        x: Space.xs;
-                        text: root.message;
-                        wrap: word-wrap;
-                        color: root.message-is-error ? Palette.error : Palette.ok;
+                    if root.message != "": HorizontalLayout {
+                        padding-left: Space.xs;
+                        Text {
+                            text: root.message;
+                            wrap: word-wrap;
+                            color: root.message-is-error ? Palette.error : Palette.ok;
+                        }
                     }
 
                     if root.playlists.length == 0: VerticalLayout {
@@ -1230,6 +1246,8 @@ export component Vestigium inherits Window {
                             horizontal-stretch: 0;
                             label: "Volumen";
                             value <=> root.now-volume;
+                            changed(v) => { root.preview-volume(v); }
+                            changed held => { root.volume-held = self.held; }
                             released(v) => { root.set-volume(v); }
                         }
                     }
