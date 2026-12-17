@@ -839,6 +839,24 @@ mod tests {
         assert!(ui.window().is_fullscreen(), "F11 no llega desde el campo del enlace");
         key(&ui, Key::F11);
 
+        // Espacio: con el cursor en el campo escribe un espacio; Esc saca el cursor del campo
+        // y entonces el espacio pausa y reanuda.
+        let _ = std::mem::take(&mut *calls.borrow_mut());
+        let before = ui.get_url_text();
+        key(&ui, Key::Space);
+        expect(&calls, "espacio en el campo", &[]);
+        // Se escribe donde quedó el cursor al hacer clic.
+        assert_eq!(
+            ui.get_url_text().matches(' ').count(),
+            before.matches(' ').count() + 1,
+            "el espacio no se escribió en el campo"
+        );
+        key(&ui, Key::Escape);
+        key(&ui, Key::Space);
+        expect(&calls, "espacio fuera del campo", &["play-pause"]);
+        key(&ui, Key::Space);
+        expect(&calls, "espacio otra vez", &["play-pause"]);
+
         // Menú ⋮ del encabezado.
         click(&ui, "Menú").await;
         click(&ui, "Borrar caché").await;

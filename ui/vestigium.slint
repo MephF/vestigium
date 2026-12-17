@@ -147,6 +147,8 @@ component PillInput inherits Rectangle {
     in property <string> placeholder;
     in property <bool> enabled: true;
     in-out property <string> text;
+    // Si el cursor está en el campo: entonces el espacio escribe en vez de pausar.
+    out property <bool> typing: input.has-focus;
     callback accepted(string);
 
     height: Sizes.field;
@@ -714,11 +716,22 @@ export component Vestigium inherits Window {
     // siguen su camino.
     keys := FocusScope {
         capture-key-pressed(event) => {
+            // Espacio: pausa y reanuda, salvo mientras escribes un enlace.
+            if event.text == Key.Space && !url-field.typing && !event.modifiers.control && !event.modifiers.alt {
+                if root.now-active {
+                    root.play-pause();
+                }
+                return accept;
+            }
             if event.text == Key.F11 {
                 root.full-screen = !root.full-screen;
                 return accept;
             }
             if event.text == Key.Escape {
+                if url-field.typing {
+                    keys.focus();
+                    return accept;
+                }
                 if root.uninstall-open {
                     root.uninstall-open = false;
                     return accept;
@@ -789,19 +802,25 @@ export component Vestigium inherits Window {
                     HorizontalLayout {
                         width: min(560px, root.width - 560px);
                         spacing: Space.xs;
-                        PillInput {
+                        url-field := PillInput {
                             horizontal-stretch: 1;
                             icon: Icons.link;
                             placeholder: "Pega el enlace de una lista…";
                             text <=> root.url-text;
                             enabled: !root.busy;
-                            accepted(text) => { root.add(text); }
+                            accepted(text) => {
+                                keys.focus();
+                                root.add(text);
+                            }
                         }
                         PillButton {
                             text: root.busy ? "Buscando…" : "Añadir";
                             accent: true;
                             enabled: !root.busy && root.url-text != "";
-                            clicked => { root.add(root.url-text); }
+                            clicked => {
+                                keys.focus();
+                                root.add(root.url-text);
+                            }
                         }
                     }
                 }
@@ -837,6 +856,11 @@ export component Vestigium inherits Window {
                 background: Palette.bg;
                 border-radius: Radius.lg;
                 clip: true;
+
+                // Un clic en el fondo saca el cursor del campo del enlace.
+                TouchArea {
+                    clicked => { keys.focus(); }
+                }
 
                 // Un velo del color de la app arriba, como el de Spotify sobre cada página.
                 Rectangle {
@@ -899,7 +923,10 @@ export component Vestigium inherits Window {
                             padding-bottom: Space.xxs;
                             PlaylistRow {
                                 item: item;
-                                play => { root.play(item.id); }
+                                play => {
+                                    keys.focus();
+                                    root.play(item.id);
+                                }
                                 rename => { root.rename(item.id); }
                                 change-image => { root.change-image(item.id); }
                                 reset-image => { root.reset-image(item.id); }
@@ -914,6 +941,10 @@ export component Vestigium inherits Window {
             // controles en el centro y el volumen y las opciones a la derecha.
             if root.now-active: Rectangle {
                 height: Sizes.bar;
+
+                TouchArea {
+                    clicked => { keys.focus(); }
+                }
                 // Ancho de cada lado: los controles quedan siempre en el centro exacto.
                 property <length> side: (self.width - controls.preferred-width) / 2 - Space.md;
 
