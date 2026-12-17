@@ -17,7 +17,7 @@ use std::process::{Command, Stdio};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use vestigium::tabularium::{self, Playlist};
 use vestigium::{annales, arbitrium, caelum, custos, genus, imago, lustratio, medicus, ordo, titulus};
 
@@ -123,8 +123,23 @@ fn show(ui: &Vestigium, message: &str, is_error: bool) {
     ui.set_message_is_error(is_error);
 }
 
+thread_local! {
+    /// Listas cuya portada se volvió a descargar: Slint guarda las imágenes por ruta y mostraría
+    /// la de antes, así que estas se leen del archivo.
+    static RELOADED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+}
+
 fn to_item(p: &Playlist, playing_id: &str) -> PlaylistItem {
-    let cover = p.cover().and_then(|path| Image::load_from_path(&path).ok());
+    let fresh = |path: &Path| {
+        // Por el contenido, no por la extensión: YouTube da PNG aunque se guarde como .jpg.
+        let img = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?.into_rgba8();
+        let (w, h) = img.dimensions();
+        Some(Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(img.as_raw(), w, h)))
+    };
+    let cover = p.cover().and_then(|path| {
+        let reloaded = p.icon.is_none() && RELOADED.with_borrow(|r| r.contains(&p.id));
+        if reloaded { fresh(&path) } else { Image::load_from_path(&path).ok() }
+    });
     PlaylistItem {
         id: p.id.as_str().into(),
         name: p.name.as_str().into(),
@@ -181,11 +196,17 @@ fn saved(list_id: &str) -> Arc<tabularium::Playlist> {
     list
 }
 
+thread_local! {
+    /// Cuándo se pulsó aleatorio por última vez (la ventana lo muestra al momento).
+    static SHUFFLE_ASKED: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
 /// Estado del motor, consultado cada segundo en un hilo aparte.
 struct NowPlaying {
     list_id: String,
     title: String,
     paused: bool,
+    shuffle: bool,
     volume: Option<f64>,
     /// Minutos que faltan para que el temporizador detenga la música (0: sin temporizador).
     sleep_min: i32,
@@ -266,6 +287,7 @@ async fn query(paths: &custos::Paths, failed: &mut HashSet<String>) -> Option<No
             title.as_ref().and_then(|t| t.as_str()).filter(|t| !t.starts_with("http")).unwrap_or("Cargando…").to_owned()
         },
         paused,
+        shuffle: mpv.get(ordo::SHUFFLE_PROP).await.ok().and_then(|v| v.as_bool()).unwrap_or(false),
         volume: mpv.get("volume").await.ok().and_then(|v| v.as_f64()),
         sleep_min: ordo::sleep_remaining(&mpv).await.map_or(0, |s| s.div_ceil(60) as i32),
         cover,
@@ -310,6 +332,10 @@ fn apply(ui: &Vestigium, now: Option<NowPlaying>) {
             ui.set_now_position(position as f32);
             ui.set_now_duration(duration as f32);
             ui.set_now_paused(n.paused);
+            // Si se acaba de pulsar, el motor aún no lo sabe: se espera a que lo diga.
+            if SHUFFLE_ASKED.with(|a| a.get().is_none_or(|at| at.elapsed() > Duration::from_secs(3))) {
+                ui.set_shuffle(n.shuffle);
+            }
             ui.set_sleep_min(n.sleep_min);
             SHOWN.with_borrow_mut(|shown| {
                 if shown.cover != n.cover {
@@ -899,7 +925,12 @@ fn sky_window(ui: &Vestigium, clock: impl Fn() -> caelum::Moment + 'static) -> s
             let scale = ui.window().scale_factor();
             let w = (c.get_glass_w() * scale).round().max(0.0) as u32;
             let h = (c.get_glass_h() * scale).round().max(0.0) as u32;
-            let t = driver.borrow_mut().tick(&clock(), w, h);
+            let now = clock();
+            let (hour, minute) = now.clock();
+            c.set_hour(hour);
+            c.set_minute(minute);
+            c.set_pixel(1.0 / scale);
+            let t = driver.borrow_mut().tick(&now, w, h);
             c.set_night(t.sky.night as f32);
             let (rgb, amount) = caelum::daylight(&t.sky);
             c.set_light(slint::Color::from_rgb_u8(rgb[0], rgb[1], rgb[2]));
@@ -1083,6 +1114,33 @@ fn main() -> Result<(), slint::PlatformError> {
                 Ok(()) => refresh(&ui),
                 Err(e) => show(&ui, &e, true),
             }
+        }
+    });
+
+    ui.on_reload({
+        let weak = ui.as_weak();
+        move |id: SharedString| {
+            let Some(ui) = weak.upgrade() else { return };
+            show(&ui, "Cargando la lista y su portada de nuevo…", false);
+            let list = id.to_string();
+            background(
+                &ui,
+                move || tabularium::reload(&list),
+                move |ui, result| match result {
+                    Ok(p) => {
+                        RELOADED.with_borrow_mut(|r| r.insert(p.id.clone()));
+                        let cover =
+                            if p.cover().is_some() { "con su portada" } else { "sin portada (YouTube no la dio)" };
+                        show(
+                            ui,
+                            &format!("«{}» cargada de nuevo: {} canciones, {cover}.", p.name, p.entries.len()),
+                            false,
+                        );
+                        refresh(ui);
+                    }
+                    Err(e) => show(ui, &e, true),
+                },
+            );
         }
     });
 
@@ -1270,6 +1328,33 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    // Al quedarse el ratón sobre un disco, el motor lo va resolviendo (~2 s): si luego se elige,
+    // suena al momento. Como mucho uno cada 1,5 s y nunca el mismo dos veces seguidas, para no
+    // lanzar yt-dlp por cada disco que se cruza.
+    ui.on_hint_song({
+        let weak = ui.as_weak();
+        let last: Rc<RefCell<(String, Option<Instant>)>> = Rc::default();
+        move |list, spine| {
+            let Some(ui) = weak.upgrade() else { return };
+            let mut last = last.borrow_mut();
+            let key = format!("{list}/{}", spine.id);
+            if last.0 == key || last.1.is_some_and(|at| at.elapsed() < Duration::from_millis(1500)) {
+                return;
+            }
+            *last = (key, Some(Instant::now()));
+            if ui.get_now_active() && ui.get_now_id() == list {
+                run_engine(["prepare".to_owned(), (spine.index + 1).to_string()]);
+            } else {
+                run_engine(["warm", list.as_str(), spine.id.as_str()]);
+            }
+        }
+    });
+
+    ui.set_shuffle(arbitrium::load().shuffle);
+    ui.on_set_shuffle(|on| {
+        SHUFFLE_ASKED.with(|a| a.set(Some(Instant::now())));
+        run_engine(["shuffle", if on { "on" } else { "off" }]);
+    });
     ui.on_prev(|| run_engine(["prev"]));
     ui.on_next(|| run_engine(["next"]));
     ui.on_play_pause(|| run_engine(["pause"]));
@@ -1338,9 +1423,11 @@ mod tests {
         record!(on_change_image, "change-image", id);
         record!(on_reset_image, "reset-image", id);
         record!(on_remove, "remove", id);
+        record!(on_reload, "reload", id);
         record!(on_prev, "prev");
         record!(on_next, "next");
         record!(on_play_pause, "play-pause");
+        record!(on_set_shuffle, "shuffle", on);
         record!(on_stop, "stop");
         record!(on_clear_cache, "clear-cache");
         record!(on_purge, "purge");
@@ -1357,6 +1444,10 @@ mod tests {
         {
             let calls = calls.clone();
             ui.on_choose_song(move |list, spine| calls.borrow_mut().push(format!("choose {list} {}", spine.id)));
+        }
+        {
+            let calls = calls.clone();
+            ui.on_hint_song(move |list, spine| calls.borrow_mut().push(format!("hint {list} {}", spine.id)));
         }
         // Como en main(): abrir y cerrar paneles cambia lo que se ve.
         {
@@ -1450,6 +1541,9 @@ mod tests {
         click(&ui, "Opciones de Tiny Desk").await;
         click(&ui, "Eliminar").await;
         expect(&calls, "menú ⋮ → imagen y eliminar", &["change-image PL2", "remove PL1"]);
+        click(&ui, "Opciones de Tiny Desk").await;
+        click(&ui, "Volver a cargar").await;
+        expect(&calls, "menú ⋮ → volver a cargar", &["reload PL1"]);
 
         // Un clic en la funda abre su sala; desde ahí se reproduce. Esc y la flecha vuelven.
         click(&ui, "Abrir Tiny Desk").await;
@@ -1480,6 +1574,11 @@ mod tests {
         assert!(visible(&ui, "Canción uno"), "la sala muestra la canción que suena");
         click(&ui, "Disco Dos").await;
         expect(&calls, "elegir un disco", &["choose PL1 s1"]);
+        // Con el ratón quieto encima, al rato se pide que lo vayan preparando (una sola vez).
+        wait(400).await;
+        expect(&calls, "el ratón sobre un disco", &["hint PL1 s1"]);
+        wait(400).await;
+        expect(&calls, "el ratón sigue quieto", &[]);
         // El orden de los cajones: se elige en su menú y se recuerda.
         // (A 960 px el botón dice solo el orden, sin «Ordenar:».)
         click(&ui, "Lista").await;
@@ -1672,6 +1771,11 @@ mod tests {
         expect(&calls, "espacio fuera del campo", &["play-pause"]);
         key(&ui, Key::Space);
         expect(&calls, "espacio otra vez", &["play-pause"]);
+        // Aleatorio: se enciende y se apaga, y la ventana lo muestra al momento.
+        click(&ui, "Aleatorio: no").await;
+        expect(&calls, "aleatorio", &["shuffle true"]);
+        click(&ui, "Aleatorio: sí").await;
+        expect(&calls, "en orden", &["shuffle false"]);
 
         // Menú ⋮ del encabezado.
         click(&ui, "Menú").await;

@@ -167,7 +167,12 @@ fn sky(ui: &Vestigium) -> slint::Timer {
         let c = ui.global::<Caelum>();
         let scale = ui.window().scale_factor();
         let (w, h) = ((c.get_glass_w() * scale) as u32, (c.get_glass_h() * scale) as u32);
-        let t = driver.borrow_mut().tick(&clock(), w, h);
+        let now = clock();
+        let (hour, minute) = now.clock();
+        c.set_hour(hour);
+        c.set_minute(minute);
+        c.set_pixel(1.0 / scale);
+        let t = driver.borrow_mut().tick(&now, w, h);
         c.set_night(t.sky.night as f32);
         let (rgb, amount) = caelum::daylight(&t.sky);
         c.set_light(slint::Color::from_rgb_u8(rgb[0], rgb[1], rgb[2]));

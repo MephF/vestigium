@@ -21,6 +21,14 @@ pub struct Moment {
     pub lon: f64,
 }
 
+impl Moment {
+    /// La hora y el minuto locales, para el reloj de la pared.
+    pub fn clock(&self) -> (i32, i32) {
+        let local = (self.unix + self.offset).rem_euclid(86_400);
+        ((local / 3600) as i32, (local / 60 % 60) as i32)
+    }
+}
+
 /// Qué tapa al sol o a la luna.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Eclipse {
@@ -768,6 +776,14 @@ mod tests {
         assert!(dawn.sun_alt.abs() < 6.0 && dawn.sun_x < 0.1, "{dawn:?}");
         let dusk = bogota("2026-12-17 23:00");
         assert!(dusk.sun_alt.abs() < 6.0 && dusk.sun_x > 0.9, "{dusk:?}");
+    }
+
+    #[test]
+    fn la_hora_del_reloj() {
+        // 2026-12-17 20:35 UTC son las 15:35 en Bogotá (UTC−5).
+        let m = Moment { unix: 1_797_539_700, offset: -5 * 3600, lat: 4.6, lon: -74.1 };
+        assert_eq!(m.clock(), (15, 35));
+        assert_eq!(Moment { unix: 60, offset: -3600, ..m }.clock(), (23, 1), "antes de medianoche UTC");
     }
 
     #[test]

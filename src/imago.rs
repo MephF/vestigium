@@ -2,7 +2,7 @@
 //! funda y la etiqueta redonda del disco ya girada en cada fotograma.
 //!
 //! El renderizador por software de Slint no sabe girar imágenes (es lo que lo hace ligero), así
-//! que el giro se calcula aquí una vez por canción: [`FRAMES`] etiquetas pequeñas, ~1,5 MB en
+//! que el giro se calcula aquí una vez por canción: [`FRAMES`] etiquetas pequeñas, ~4 MB en
 //! total, que la ventana alterna. Los surcos del disco son círculos y no hace falta girarlos.
 
 use slint::{Rgba8Pixel, SharedPixelBuffer};
@@ -15,8 +15,9 @@ pub fn decode(path: &std::path::Path) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     Some(SharedPixelBuffer::clone_from_slice(image.as_raw(), w, h))
 }
 
-/// Fotogramas de una vuelta: a 13⅓ por segundo dan 33⅓ revoluciones por minuto.
-pub const FRAMES: usize = 24;
+/// Fotogramas de una vuelta: a 33⅓ por segundo (6° cada uno) dan 33⅓ revoluciones por minuto.
+/// Con 24 se notaban los saltos.
+pub const FRAMES: usize = 60;
 
 /// Recorta el cuadrado central de la portada y lo reduce a `side` px. Las miniaturas de YouTube
 /// son 16:9 (a veces con franjas negras arriba y abajo hasta 4:3): el cuadrado mide lo que el
