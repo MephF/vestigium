@@ -16,6 +16,8 @@ export struct PlaylistItem {
 }
 
 export struct QueueItem {
+    // Posición en la cola entera (al buscar, la lista mostrada es solo una parte).
+    index: int,
     title: string,
     artist: string,
     duration: string,
@@ -152,6 +154,7 @@ component PillInput inherits Rectangle {
     // Si el cursor está en el campo: entonces el espacio escribe en vez de pausar.
     out property <bool> typing: input.has-focus;
     callback accepted(string);
+    callback edited(string);
 
     height: Sizes.field;
     border-radius: self.height / 2;
@@ -212,6 +215,7 @@ component PillInput inherits Rectangle {
                     accessible-role: text-input;
                     accessible-label: root.placeholder;
                     accepted => { root.accepted(self.text); }
+                    edited => { root.edited(self.text); }
                 }
                 if root.text == "": Text {
                     width: 100%;
@@ -795,6 +799,9 @@ export component Vestigium inherits Window {
     in property <int> sleep-min;
 
     in property <[QueueItem]> queue;
+    // Canciones en la cola entera, aunque se esté buscando.
+    in property <int> queue-total;
+    in-out property <string> queue-filter;
     in property <bool> queue-open;
     in-out property <length> queue-scroll;
 
@@ -820,6 +827,7 @@ export component Vestigium inherits Window {
     callback open-queue();
     callback close-queue();
     callback jump(int);
+    callback filter-queue(string);
     callback set-volume(float);
     callback set-normalize(bool);
     callback set-sleep(int);
@@ -828,18 +836,29 @@ export component Vestigium inherits Window {
     // El color de la app: rojo, o ámbar en la Officina, como la etiqueta del icono.
     property <color> tint: root.experimental ? Palette.officina : Palette.accent;
 
+    // Al cerrarse un panel, el teclado vuelve a la ventana: si el cursor estaba en un campo del
+    // panel, se iría con él y los atajos dejarían de funcionar.
+    changed queue-open => {
+        if !self.queue-open {
+            keys.focus();
+        }
+    }
+    changed uninstall-open => {
+        if !self.uninstall-open {
+            keys.focus();
+        }
+    }
+    changed about-open => {
+        if !self.about-open {
+            keys.focus();
+        }
+    }
+
     // Atajos de teclado: F11, pantalla completa; Esc cierra lo que esté abierto encima.
     // Se miran antes que el campo de texto, que si no se quedaría con ellas; las demás teclas
     // siguen su camino.
     keys := FocusScope {
         capture-key-pressed(event) => {
-            // Espacio: pausa y reanuda, salvo mientras escribes un enlace.
-            if event.text == Key.Space && !url-field.typing && !event.modifiers.control && !event.modifiers.alt {
-                if root.now-active {
-                    root.play-pause();
-                }
-                return accept;
-            }
             if event.text == Key.F11 {
                 root.full-screen = !root.full-screen;
                 return accept;
@@ -865,6 +884,16 @@ export component Vestigium inherits Window {
                     root.full-screen = false;
                     return accept;
                 }
+            }
+            reject
+        }
+        // Espacio: pausa y reanuda. Llega aquí solo si ningún campo de texto lo usó para escribir.
+        key-pressed(event) => {
+            if event.text == Key.Space && !event.modifiers.control && !event.modifiers.alt {
+                if root.now-active {
+                    root.play-pause();
+                }
+                return accept;
             }
             reject
         }
@@ -1215,397 +1244,403 @@ export component Vestigium inherits Window {
                 }
             }
         }
-    }
 
-    app-menu := PopupWindow {
-        x: root.width - self.width - Space.md;
-        y: 64px;
-        width: 260px;
+        app-menu := PopupWindow {
+            x: root.width - self.width - Space.md;
+            y: 64px;
+            width: 260px;
 
-        MenuSurface {
-            VerticalLayout {
-                padding: Space.xxs;
-                MenuItem {
-                    text: "Borrar caché";
-                    icon: Icons.delete;
-                    clicked => { root.clear-cache(); }
-                }
-                MenuItem {
-                    text: "Desinstalar…";
-                    icon: Icons.close;
-                    clicked => { root.show-uninstall(); }
-                }
-                MenuItem {
-                    text: "Borrar todos mis datos…";
-                    icon: Icons.delete;
-                    danger: true;
-                    clicked => { root.purge(); }
-                }
-                Rectangle { height: 1px; background: Palette.line; }
-                MenuItem {
-                    text: "Acerca de " + root.app-name;
-                    icon: Icons.info;
-                    clicked => { root.about-open = true; }
-                }
-            }
-        }
-    }
-
-    // Opciones de reproducción. Solo se cierra al hacer clic fuera.
-    bar-menu := PopupWindow {
-        close-policy: PopupClosePolicy.close-on-click-outside;
-        x: root.width - self.width - Space.md;
-        y: root.height - Sizes.bar - self.height;
-        width: 320px;
-
-        MenuSurface {
-            VerticalLayout {
-                padding: Space.xs;
-                spacing: Space.xs;
-
-                MenuItem {
-                    text: "Ver cola";
-                    icon: Icons.queue;
-                    clicked => {
-                        bar-menu.close();
-                        root.open-queue();
+            MenuSurface {
+                VerticalLayout {
+                    padding: Space.xxs;
+                    MenuItem {
+                        text: "Borrar caché";
+                        icon: Icons.delete;
+                        clicked => { root.clear-cache(); }
                     }
-                }
-                HorizontalLayout {
-                    padding-left: Space.sm;
-                    AccentCheckBox {
-                        text: "Igualar volumen";
-                        checked <=> root.normalize;
-                        toggled => { root.set-normalize(self.checked); }
-                    }
-                }
-                Rectangle { height: 1px; background: Palette.line; }
-                HorizontalLayout {
-                    padding-left: Space.sm;
-                    spacing: Space.xs;
-                    Text {
-                        text: "Somnus";
-                        font-family: Fonts.display;
-                        font-size: Fonts.md;
-                        font-weight: Fonts.bold;
-                        color: Palette.text;
-                        vertical-alignment: center;
-                    }
-                    Text {
-                        text: root.sleep-min > 0 ? "se apaga en " + root.sleep-min + " min" : "apagar la música en";
-                        color: root.sleep-min > 0 ? Palette.accent : Palette.muted;
-                        font-size: Fonts.sm;
-                        vertical-alignment: center;
-                    }
-                }
-                HorizontalLayout {
-                    padding-left: Space.xs;
-                    spacing: Space.xs;
-                    alignment: start;
-                    // Sin `for`: el backend de pruebas ubica mal los elementos repetidos dentro de un
-                    // PopupWindow, y así los tests de clics pueden pulsarlos.
-                    Chip {
-                        text: "15 min";
-                        clicked => {
-                            bar-menu.close();
-                            root.set-sleep(15);
-                        }
-                    }
-                    Chip {
-                        text: "30 min";
-                        clicked => {
-                            bar-menu.close();
-                            root.set-sleep(30);
-                        }
-                    }
-                    Chip {
-                        text: "60 min";
-                        clicked => {
-                            bar-menu.close();
-                            root.set-sleep(60);
-                        }
-                    }
-                    Chip {
-                        text: "90 min";
-                        clicked => {
-                            bar-menu.close();
-                            root.set-sleep(90);
-                        }
-                    }
-                }
-                // Siempre creado (oculto sin temporizador) por la misma razón que los minutos.
-                MenuItem {
-                    visible: root.sleep-min > 0;
-                    height: self.visible ? Sizes.menu-item : 0px;
-                    text: "Quitar temporizador";
-                    danger: true;
-                    clicked => {
-                        bar-menu.close();
-                        root.set-sleep(0);
-                    }
-                }
-            }
-        }
-    }
-
-    // Cola de canciones: un clic salta a esa canción.
-    if root.queue-open: Rectangle {
-        x: 0;
-        y: 0;
-        width: root.width;
-        height: root.height;
-        background: Palette.scrim;
-
-        TouchArea {
-            clicked => { root.close-queue(); }
-        }
-
-        Rectangle {
-            width: min(760px, root.width - 2 * Space.lg);
-            height: root.height - 2 * Space.lg;
-            x: (root.width - self.width) / 2;
-            y: Space.lg;
-            background: Palette.surface;
-            border-radius: Radius.xl;
-            border-width: 1px;
-            border-color: Palette.line;
-            drop-shadow-blur: Shadow.blur;
-            drop-shadow-color: Shadow.color;
-
-            TouchArea {}
-
-            VerticalLayout {
-                padding: Space.lg;
-                spacing: Space.sm;
-
-                HorizontalLayout {
-                    padding-left: Space.xs;
-                    SectionTitle {
-                        horizontal-stretch: 1;
-                        small: true;
-                        latin: "Ordo";
-                        spanish: "La cola" + (root.queue.length > 0 ? " · " + root.queue.length + " canciones" : "");
-                    }
-                    IconButton {
+                    MenuItem {
+                        text: "Desinstalar…";
                         icon: Icons.close;
-                        label: "Cerrar cola";
-                        clicked => { root.close-queue(); }
+                        clicked => { root.show-uninstall(); }
                     }
-                }
-                if root.queue.length == 0: Text {
-                    text: "Cargando…";
-                    color: Palette.muted;
-                    horizontal-alignment: center;
-                    vertical-stretch: 1;
-                }
-                if root.queue.length > 0: ListView {
-                    vertical-stretch: 1;
-                    content-y <=> root.queue-scroll;
-                    for item[i] in root.queue: QueueRow {
-                        number: i + 1;
-                        title: item.title;
-                        artist: item.artist;
-                        duration: item.duration;
-                        current: item.current;
-                        clicked => { root.jump(i); }
+                    MenuItem {
+                        text: "Borrar todos mis datos…";
+                        icon: Icons.delete;
+                        danger: true;
+                        clicked => { root.purge(); }
+                    }
+                    Rectangle { height: 1px; background: Palette.line; }
+                    MenuItem {
+                        text: "Acerca de " + root.app-name;
+                        icon: Icons.info;
+                        clicked => { root.about-open = true; }
                     }
                 }
             }
         }
-    }
 
-    // Panel para desinstalar: comandos para copiar y pegar en una terminal.
-    if root.uninstall-open: Rectangle {
-        x: 0;
-        y: 0;
-        width: root.width;
-        height: root.height;
-        background: Palette.scrim;
+        // Opciones de reproducción. Solo se cierra al hacer clic fuera.
+        bar-menu := PopupWindow {
+            close-policy: PopupClosePolicy.close-on-click-outside;
+            x: root.width - self.width - Space.md;
+            y: root.height - Sizes.bar - self.height;
+            width: 320px;
 
-        // Bloquea los clics a lo que hay detrás; un clic fuera del panel lo cierra.
-        TouchArea {
-            clicked => { root.uninstall-open = false; }
-        }
+            MenuSurface {
+                VerticalLayout {
+                    padding: Space.xs;
+                    spacing: Space.xs;
 
-        Rectangle {
-            width: min(680px, root.width - 2 * Space.lg);
-            x: (root.width - self.width) / 2;
-            y: (root.height - self.height) / 2;
-            height: panel.preferred-height;
-            background: Palette.surface;
-            border-radius: Radius.xl;
-            border-width: 1px;
-            border-color: Palette.line;
-            drop-shadow-blur: Shadow.blur;
-            drop-shadow-color: Shadow.color;
-
-            TouchArea {}
-
-            panel := VerticalLayout {
-                padding: Space.lg;
-                spacing: Space.md;
-
-                Text {
-                    text: "Desinstalar " + root.app-name;
-                    font-size: Fonts.xl;
-                    font-weight: Fonts.bold;
-                    color: Palette.text;
-                }
-                Text {
-                    text: "Copia uno de estos comandos y pégalo en una terminal (Konsole)." + (root.uninstall-pacman ? " Te pedirá tu contraseña para quitar el paquete." : "");
-                    wrap: word-wrap;
-                    color: Palette.muted;
-                }
-                CommandBox {
-                    label: "Desinstalar y borrar mis listas y datos";
-                    command: root.uninstall-command;
-                    danger: true;
-                    copy(text) => { root.copy-text(text) }
-                }
-                CommandBox {
-                    label: "Desinstalar conservando mis listas";
-                    command: root.uninstall-keep-command;
-                    copy(text) => { root.copy-text(text) }
-                }
-                HorizontalLayout {
-                    alignment: end;
-                    PillButton {
-                        text: "Cerrar";
-                        clicked => { root.uninstall-open = false; }
+                    MenuItem {
+                        text: "Ver cola";
+                        icon: Icons.queue;
+                        clicked => {
+                            bar-menu.close();
+                            root.open-queue();
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: Space.sm;
+                        AccentCheckBox {
+                            text: "Igualar volumen";
+                            checked <=> root.normalize;
+                            toggled => { root.set-normalize(self.checked); }
+                        }
+                    }
+                    Rectangle { height: 1px; background: Palette.line; }
+                    HorizontalLayout {
+                        padding-left: Space.sm;
+                        spacing: Space.xs;
+                        Text {
+                            text: "Somnus";
+                            font-family: Fonts.display;
+                            font-size: Fonts.md;
+                            font-weight: Fonts.bold;
+                            color: Palette.text;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: root.sleep-min > 0 ? "se apaga en " + root.sleep-min + " min" : "apagar la música en";
+                            color: root.sleep-min > 0 ? Palette.accent : Palette.muted;
+                            font-size: Fonts.sm;
+                            vertical-alignment: center;
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: Space.xs;
+                        spacing: Space.xs;
+                        alignment: start;
+                        // Sin `for`: el backend de pruebas ubica mal los elementos repetidos dentro de un
+                        // PopupWindow, y así los tests de clics pueden pulsarlos.
+                        Chip {
+                            text: "15 min";
+                            clicked => {
+                                bar-menu.close();
+                                root.set-sleep(15);
+                            }
+                        }
+                        Chip {
+                            text: "30 min";
+                            clicked => {
+                                bar-menu.close();
+                                root.set-sleep(30);
+                            }
+                        }
+                        Chip {
+                            text: "60 min";
+                            clicked => {
+                                bar-menu.close();
+                                root.set-sleep(60);
+                            }
+                        }
+                        Chip {
+                            text: "90 min";
+                            clicked => {
+                                bar-menu.close();
+                                root.set-sleep(90);
+                            }
+                        }
+                    }
+                    // Siempre creado (oculto sin temporizador) por la misma razón que los minutos.
+                    MenuItem {
+                        visible: root.sleep-min > 0;
+                        height: self.visible ? Sizes.menu-item : 0px;
+                        text: "Quitar temporizador";
+                        danger: true;
+                        clicked => {
+                            bar-menu.close();
+                            root.set-sleep(0);
+                        }
                     }
                 }
             }
         }
-    }
 
-    // «Acerca de»: el nombre, la versión y la cita de la Eneida de la que sale el nombre.
-    if root.about-open: Rectangle {
-        x: 0;
-        y: 0;
-        width: root.width;
-        height: root.height;
-        background: Palette.scrim;
+        // Cola de canciones: un clic salta a esa canción.
+        if root.queue-open: Rectangle {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            background: Palette.scrim;
 
-        TouchArea {
-            clicked => { root.about-open = false; }
-        }
-
-        Rectangle {
-            width: min(560px, root.width - 2 * Space.lg);
-            x: (root.width - self.width) / 2;
-            y: (root.height - self.height) / 2;
-            height: about.preferred-height;
-            background: Palette.surface;
-            border-radius: Radius.xl;
-            border-width: 1px;
-            border-color: Palette.line;
-            drop-shadow-blur: Shadow.blur;
-            drop-shadow-color: Shadow.color;
-            clip: true;
+            TouchArea {
+                clicked => { root.close-queue(); }
+            }
 
             Rectangle {
-                x: 0;
-                y: 0;
-                width: parent.width;
-                height: 200px;
-                background: @linear-gradient(180deg, root.tint.with-alpha(0.25) 0%, root.tint.with-alpha(0) 100%);
+                width: min(760px, root.width - 2 * Space.lg);
+                height: root.height - 2 * Space.lg;
+                x: (root.width - self.width) / 2;
+                y: Space.lg;
+                background: Palette.surface;
+                border-radius: Radius.xl;
+                border-width: 1px;
+                border-color: Palette.line;
+                drop-shadow-blur: Shadow.blur;
+                drop-shadow-color: Shadow.color;
+
+                TouchArea {}
+
+                VerticalLayout {
+                    padding: Space.lg;
+                    spacing: Space.sm;
+
+                    HorizontalLayout {
+                        padding-left: Space.xs;
+                        SectionTitle {
+                            horizontal-stretch: 1;
+                            small: true;
+                            latin: "Ordo";
+                            spanish: "La cola" + (root.queue-total > 0 ? " · " + root.queue-total + " canciones" : "");
+                        }
+                        IconButton {
+                            icon: Icons.close;
+                            label: "Cerrar cola";
+                            clicked => { root.close-queue(); }
+                        }
+                    }
+                    PillInput {
+                        icon: Icons.search;
+                        placeholder: "Buscar por título o artista…";
+                        text <=> root.queue-filter;
+                        edited(text) => { root.filter-queue(text); }
+                    }
+                    if root.queue.length == 0: Text {
+                        text: root.queue-total == 0 ? "Cargando…" : "Ninguna canción coincide con «" + root.queue-filter + "».";
+                        color: Palette.muted;
+                        horizontal-alignment: center;
+                        vertical-stretch: 1;
+                    }
+                    if root.queue.length > 0: ListView {
+                        vertical-stretch: 1;
+                        content-y <=> root.queue-scroll;
+                        for item in root.queue: QueueRow {
+                            number: item.index + 1;
+                            title: item.title;
+                            artist: item.artist;
+                            duration: item.duration;
+                            current: item.current;
+                            clicked => { root.jump(item.index); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Panel para desinstalar: comandos para copiar y pegar en una terminal.
+        if root.uninstall-open: Rectangle {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            background: Palette.scrim;
+
+            // Bloquea los clics a lo que hay detrás; un clic fuera del panel lo cierra.
+            TouchArea {
+                clicked => { root.uninstall-open = false; }
             }
 
-            TouchArea {}
+            Rectangle {
+                width: min(680px, root.width - 2 * Space.lg);
+                x: (root.width - self.width) / 2;
+                y: (root.height - self.height) / 2;
+                height: panel.preferred-height;
+                background: Palette.surface;
+                border-radius: Radius.xl;
+                border-width: 1px;
+                border-color: Palette.line;
+                drop-shadow-blur: Shadow.blur;
+                drop-shadow-color: Shadow.color;
 
-            about := VerticalLayout {
-                padding: Space.xl;
-                spacing: Space.md;
+                TouchArea {}
 
-                HorizontalLayout {
-                    alignment: center;
-                    Image {
-                        width: 120px;
-                        height: 120px;
-                        source: root.experimental ? @image-url("../assets/vestigium-officina.svg") : @image-url("../assets/vestigium.svg");
-                    }
-                }
-                VerticalLayout {
-                    spacing: Space.xxs;
+                panel := VerticalLayout {
+                    padding: Space.lg;
+                    spacing: Space.md;
+
                     Text {
-                        text: root.app-name;
-                        font-family: Fonts.display;
-                        font-size: 34px;
+                        text: "Desinstalar " + root.app-name;
+                        font-size: Fonts.xl;
                         font-weight: Fonts.bold;
                         color: Palette.text;
-                        horizontal-alignment: center;
                     }
                     Text {
-                        text: root.motto;
-                        font-italic: true;
-                        color: root.experimental ? Palette.officina : Palette.muted;
-                        horizontal-alignment: center;
-                    }
-                    Text {
-                        text: "Versión " + root.version;
-                        font-size: Fonts.sm;
-                        color: Palette.subtle;
-                        horizontal-alignment: center;
-                    }
-                }
-
-                Rectangle { height: 1px; background: Palette.line; }
-
-                VerticalLayout {
-                    spacing: Space.xxs;
-                    Text {
-                        text: "«Agnosco veteris vestigia flammae»";
-                        font-family: Fonts.display;
-                        font-size: Fonts.lg;
-                        color: Palette.text;
-                        horizontal-alignment: center;
+                        text: "Copia uno de estos comandos y pégalo en una terminal (Konsole)." + (root.uninstall-pacman ? " Te pedirá tu contraseña para quitar el paquete." : "");
                         wrap: word-wrap;
-                    }
-                    Text {
-                        text: "Reconozco las huellas de la antigua llama.";
-                        font-italic: true;
                         color: Palette.muted;
-                        horizontal-alignment: center;
                     }
-                    Text {
-                        text: "Virgilio, Eneida, IV, 23";
-                        font-size: Fonts.xs;
-                        color: Palette.subtle;
-                        horizontal-alignment: center;
+                    CommandBox {
+                        label: "Desinstalar y borrar mis listas y datos";
+                        command: root.uninstall-command;
+                        danger: true;
+                        copy(text) => { root.copy-text(text) }
                     }
-                }
-
-                Rectangle { height: 1px; background: Palette.line; }
-
-                VerticalLayout {
-                    spacing: Space.xxs;
-                    Text {
-                        text: "Un reproductor ligero para tus listas de YouTube Music.";
-                        color: Palette.text;
-                        horizontal-alignment: center;
-                        wrap: word-wrap;
+                    CommandBox {
+                        label: "Desinstalar conservando mis listas";
+                        command: root.uninstall-keep-command;
+                        copy(text) => { root.copy-text(text) }
                     }
-                    Text {
-                        text: "Software libre, con licencia GPL-3.0 · github.com/MephF/vestigium";
-                        font-size: Fonts.sm;
-                        color: Palette.muted;
-                        horizontal-alignment: center;
-                        wrap: word-wrap;
-                    }
-                    Text {
-                        text: "Letras Cinzel e Inter (OFL) · Iconos Material Symbols (Apache 2.0)";
-                        font-size: Fonts.xs;
-                        color: Palette.subtle;
-                        horizontal-alignment: center;
-                        wrap: word-wrap;
+                    HorizontalLayout {
+                        alignment: end;
+                        PillButton {
+                            text: "Cerrar";
+                            clicked => { root.uninstall-open = false; }
+                        }
                     }
                 }
+            }
+        }
 
-                HorizontalLayout {
-                    alignment: center;
-                    PillButton {
-                        text: "Cerrar";
-                        clicked => { root.about-open = false; }
+        // «Acerca de»: el nombre, la versión y la cita de la Eneida de la que sale el nombre.
+        if root.about-open: Rectangle {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            background: Palette.scrim;
+
+            TouchArea {
+                clicked => { root.about-open = false; }
+            }
+
+            Rectangle {
+                width: min(560px, root.width - 2 * Space.lg);
+                x: (root.width - self.width) / 2;
+                y: (root.height - self.height) / 2;
+                height: about.preferred-height;
+                background: Palette.surface;
+                border-radius: Radius.xl;
+                border-width: 1px;
+                border-color: Palette.line;
+                drop-shadow-blur: Shadow.blur;
+                drop-shadow-color: Shadow.color;
+                clip: true;
+
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: 200px;
+                    background: @linear-gradient(180deg, root.tint.with-alpha(0.25) 0%, root.tint.with-alpha(0) 100%);
+                }
+
+                TouchArea {}
+
+                about := VerticalLayout {
+                    padding: Space.xl;
+                    spacing: Space.md;
+
+                    HorizontalLayout {
+                        alignment: center;
+                        Image {
+                            width: 120px;
+                            height: 120px;
+                            source: root.experimental ? @image-url("../assets/vestigium-officina.svg") : @image-url("../assets/vestigium.svg");
+                        }
+                    }
+                    VerticalLayout {
+                        spacing: Space.xxs;
+                        Text {
+                            text: root.app-name;
+                            font-family: Fonts.display;
+                            font-size: 34px;
+                            font-weight: Fonts.bold;
+                            color: Palette.text;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: root.motto;
+                            font-italic: true;
+                            color: root.experimental ? Palette.officina : Palette.muted;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: "Versión " + root.version;
+                            font-size: Fonts.sm;
+                            color: Palette.subtle;
+                            horizontal-alignment: center;
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Palette.line; }
+
+                    VerticalLayout {
+                        spacing: Space.xxs;
+                        Text {
+                            text: "«Agnosco veteris vestigia flammae»";
+                            font-family: Fonts.display;
+                            font-size: Fonts.lg;
+                            color: Palette.text;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: "Reconozco las huellas de la antigua llama.";
+                            font-italic: true;
+                            color: Palette.muted;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: "Virgilio, Eneida, IV, 23";
+                            font-size: Fonts.xs;
+                            color: Palette.subtle;
+                            horizontal-alignment: center;
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Palette.line; }
+
+                    VerticalLayout {
+                        spacing: Space.xxs;
+                        Text {
+                            text: "Un reproductor ligero para tus listas de YouTube Music.";
+                            color: Palette.text;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: "Software libre, con licencia GPL-3.0 · github.com/MephF/vestigium";
+                            font-size: Fonts.sm;
+                            color: Palette.muted;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: "Letras Cinzel e Inter (OFL) · Iconos Material Symbols (Apache 2.0)";
+                            font-size: Fonts.xs;
+                            color: Palette.subtle;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+                        PillButton {
+                            text: "Cerrar";
+                            clicked => { root.about-open = false; }
+                        }
                     }
                 }
             }

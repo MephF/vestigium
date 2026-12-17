@@ -319,20 +319,7 @@ fn apply(ui: &Vestigium, now: Option<NowPlaying>) {
                     {
                         ui.set_queue_scroll(-(current.saturating_sub(2) as f32 * QUEUE_ROW));
                     }
-                    let items: Vec<QueueItem> = q
-                        .iter()
-                        .map(|e| QueueItem {
-                            title: e.title.as_str().into(),
-                            artist: e.artist.as_str().into(),
-                            duration: if e.duration > 0 {
-                                tabularium::format_duration(e.duration).into()
-                            } else {
-                                SharedString::new()
-                            },
-                            current: e.current,
-                        })
-                        .collect();
-                    ui.set_queue(ModelRc::new(VecModel::from(items)));
+                    show_queue(ui, &q);
                     shown.queue = Some(q);
                 }
             });
@@ -352,9 +339,34 @@ fn apply(ui: &Vestigium, now: Option<NowPlaying>) {
     }
 }
 
+/// Muestra la cola, o solo las canciones que coinciden con lo que se busca.
+fn show_queue(ui: &Vestigium, queue: &[ordo::Entry]) {
+    let items: Vec<QueueItem> = ordo::search(queue, &ui.get_queue_filter())
+        .into_iter()
+        .map(|i| {
+            let e = &queue[i];
+            QueueItem {
+                index: i as i32,
+                title: e.title.as_str().into(),
+                artist: e.artist.as_str().into(),
+                duration: if e.duration > 0 {
+                    tabularium::format_duration(e.duration).into()
+                } else {
+                    SharedString::new()
+                },
+                current: e.current,
+            }
+        })
+        .collect();
+    ui.set_queue_total(queue.len() as i32);
+    ui.set_queue(ModelRc::new(VecModel::from(items)));
+}
+
 fn open_queue(ui: &Vestigium) {
     SHOWN.with_borrow_mut(|shown| shown.queue = None);
     ui.set_queue(ModelRc::default());
+    ui.set_queue_total(0);
+    ui.set_queue_filter(SharedString::new());
     ui.set_queue_open(true);
     QUEUE_OPEN.store(true, Ordering::Relaxed);
 }
@@ -627,6 +639,19 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
     ui.on_jump(|index| run_engine(["jump".to_owned(), (index + 1).to_string()]));
+    ui.on_filter_queue({
+        let weak = ui.as_weak();
+        move |_| {
+            if let Some(ui) = weak.upgrade() {
+                SHOWN.with_borrow(|shown| {
+                    if let Some(q) = &shown.queue {
+                        ui.set_queue_scroll(0.0);
+                        show_queue(&ui, q);
+                    }
+                });
+            }
+        }
+    });
     ui.on_set_volume(|volume| run_engine(["volume".to_owned(), volume.round().to_string()]));
     ui.on_seek(|seconds| run_engine(["seek".to_owned(), format!("{:.1}", seconds.max(0.0))]));
     ui.on_set_normalize(|on| run_engine(["normalize", if on { "on" } else { "off" }]));
@@ -681,9 +706,9 @@ mod tests {
         ui.set_now_position(50.0);
         ui.set_now_duration(200.0);
         ui.set_queue(ModelRc::new(VecModel::from(vec![
-            QueueItem { title: "Primera".into(), current: false, ..Default::default() },
-            QueueItem { title: "Segunda".into(), current: true, ..Default::default() },
-            QueueItem { title: "Tercera".into(), current: false, ..Default::default() },
+            QueueItem { index: 0, title: "Primera".into(), current: false, ..Default::default() },
+            QueueItem { index: 1, title: "Segunda".into(), current: true, ..Default::default() },
+            QueueItem { index: 2, title: "Tercera".into(), current: false, ..Default::default() },
         ])));
 
         macro_rules! record {
@@ -713,6 +738,7 @@ mod tests {
         record!(on_set_normalize, "normalize", on);
         record!(on_set_volume, "volume", volume);
         record!(on_seek, "seek", seconds);
+        record!(on_filter_queue, "filter", text);
         // Como en main(): abrir y cerrar paneles cambia lo que se ve.
         {
             let (calls, weak) = (calls.clone(), ui.as_weak());
@@ -854,6 +880,23 @@ mod tests {
         expect(&calls, "botón Cola", &["open-queue"]);
         key(&ui, Key::Escape);
         expect(&calls, "Esc cierra la cola", &["close-queue"]);
+
+        // Buscar en la cola: cada letra se la pasa al programa; el espacio escribe en vez de
+        // pausar; un clic en un resultado salta a su posición en la cola entera.
+        click(&ui, "Cola").await;
+        click(&ui, "Buscar por título o artista…").await;
+        ui.window().dispatch_event(WindowEvent::KeyPressed { text: "t".into() });
+        key(&ui, Key::Space);
+        expect(&calls, "escribir en el buscador", &["open-queue", "filter t", "filter t "]);
+        ui.set_queue(ModelRc::new(VecModel::from(vec![QueueItem {
+            index: 2,
+            title: "Tercera".into(),
+            ..Default::default()
+        }])));
+        click(&ui, "Tercera").await;
+        expect(&calls, "clic en un resultado", &["jump 2"]);
+        key(&ui, Key::Escape);
+        expect(&calls, "Esc desde el buscador cierra la cola", &["close-queue"]);
 
         // Pantalla completa: con su botón, con F11, y Esc para salir.
         assert!(!ui.window().is_fullscreen());

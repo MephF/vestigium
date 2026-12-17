@@ -86,12 +86,14 @@ fn main() {
             .iter()
             .enumerate()
             .map(|(i, t)| QueueItem {
+                index: i as i32,
                 title: (*t).into(),
                 artist: "NPR Music".into(),
                 duration: format!("{}:{:02}", 12 + i * 3 % 11, i * 17 % 60).into(),
                 current: i == 1,
             })
             .collect();
+        ui.set_queue_total(items.len() as i32);
         ui.set_queue(ModelRc::new(VecModel::from(items)));
         ui.set_queue_open(true);
     }
