@@ -23,6 +23,9 @@ pub struct Settings {
     /// Igualar el volumen entre canciones.
     #[serde(default = "yes")]
     pub normalize: bool,
+    /// Animaciones y efectos de sonido de la sala (el disco que gira, el que sale de su funda).
+    #[serde(default = "yes")]
+    pub effects: bool,
 }
 
 fn yes() -> bool {
@@ -31,7 +34,7 @@ fn yes() -> bool {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { volume: None, normalize: true }
+        Settings { volume: None, normalize: true, effects: true }
     }
 }
 
@@ -90,9 +93,9 @@ mod tests {
 
     #[test]
     fn volumen_guardado() {
-        let s = Settings { volume: Some(63.4), normalize: false };
+        let s = Settings { volume: Some(63.4), normalize: false, effects: true };
         assert_eq!(mpv_args(&s), vec!["--volume=63".to_owned()]);
-        let s = Settings { volume: Some(140.0), normalize: false };
+        let s = Settings { volume: Some(140.0), normalize: false, effects: true };
         assert_eq!(mpv_args(&s), vec!["--volume=100".to_owned()]);
     }
 }
