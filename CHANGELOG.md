@@ -123,6 +123,10 @@ pendiente (qué es y cómo se verifica) está en la [hoja de ruta](docs/ROADMAP.
 - 🔧 **El reloj del salón da la hora de verdad**, con sus agujas, y las cortinas son azul noche.
 - 🔧 **Animaciones más suaves**: el disco gira con 60 dibujos en vez de 24 y las nubes se mueven un píxel cada vez. En la sala gasta un ~6 % de un núcleo; «Animaciones y sonidos» lo quita.
 - 🔧 En el salón, en reposo, casi no gasta nada.
+- 🔧 **Los discos del mueble ya no pierden el clic**: el disco sube al pasar el ratón, pero la zona que recibe el clic se queda quieta, y los discos no se rehacen mientras llegan géneros y años.
+- 🔧 **Las canciones que YouTube no da** (solo con Music Premium, con verificación de edad, borradas) se ven apagadas en el mueble y dicen por qué. Ya no se intentan una y otra vez ni ponen otra canción en su lugar.
+- 🔧 **La barra de progreso no salta** al soltarla: se queda donde la dejaste hasta que la canción llega ahí.
+- 🔧 **Las portadas de álbum que YouTube da en PNG se ven**: se guardan como JPEG.
 - 🔧 **El volumen suena al momento** mientras arrastras el deslizador, no al soltarlo.
 - 🔧 **Barra de progreso** bajo los controles, con el tiempo que lleva y el total; un clic o arrastrar avanza. Debajo del título va el artista.
 - 🔧 **La cola muestra el artista y la duración** de cada canción, y tiene un **buscador** por título o artista que no distingue tildes ni mayúsculas.
