@@ -509,6 +509,9 @@ async fn play(paths: &custos::Paths, opts: Opts, toggle: bool) -> Result<(), Str
         "--load-scripts=no",
         "--ytdl-format=bestaudio",
         "--loop-playlist=inf",
+        // Pasar a otra canción (siguiente, anterior, elegirla) la pone a sonar aunque hubiera
+        // una pausa: nadie cambia de canción para dejarla en silencio.
+        "--reset-on-next-file=pause",
         // Caché pequeña: por defecto mpv guarda hasta 150 MiB del stream en RAM. 4 MiB son ~4 min
         // de audio (de sobra: googlevideo sirve a varios MB/s) y 1 MiB permite retroceder ~1 min.
         "--demuxer-max-bytes=4MiB",
