@@ -16,6 +16,9 @@ pub const IDS_PROP: &str = "user-data/vestigium/ids";
 /// `"<índice>:<marca>"`: el motor salta a esa entrada (resolviéndola antes si hace falta).
 /// La marca hace que pedir dos veces el mismo salto sea un cambio de valor.
 pub const JUMP_PROP: &str = "user-data/vestigium/jump";
+/// `"<índice>:<marca>"`: el motor deja resuelta esa entrada, sin ponerla (para que suene al
+/// momento si luego se elige).
+pub const PREPARE_PROP: &str = "user-data/vestigium/prepare";
 /// Momento (Unix, s) en que el motor detiene la música; 0 o ausente: sin temporizador.
 pub const SLEEP_PROP: &str = "user-data/vestigium/sleep-at";
 /// `true`: aleatorio; `false`: en el orden de la lista. Lo escriben la ventana, la terminal y el
@@ -218,7 +221,13 @@ pub async fn request_jump(mpv: &Mpv, index: usize) -> Result<(), String> {
     mpv.command(json!(["set_property", JUMP_PROP, format!("{index}:{mark}")])).await.map(drop)
 }
 
-/// Lee el índice de una petición de salto (`"<índice>:<marca>"`).
+/// Pide al motor que deje resuelta la entrada `index` (desde 0), sin ponerla.
+pub async fn request_prepare(mpv: &Mpv, index: usize) -> Result<(), String> {
+    let mark = crate::praecursor::now_ms();
+    mpv.command(json!(["set_property", PREPARE_PROP, format!("{index}:{mark}")])).await.map(drop)
+}
+
+/// Lee el índice de una petición de salto o de preparar (`"<índice>:<marca>"`).
 pub fn parse_jump(value: &Value) -> Option<i64> {
     value.as_str()?.split(':').next()?.parse().ok()
 }

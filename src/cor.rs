@@ -36,6 +36,7 @@ Uso:
   vestigium status                    Muestra qué está sonando
   vestigium queue                     Muestra la cola de canciones
   vestigium jump <n>                  Salta a la canción n de la cola
+  vestigium prepare <n>               Deja lista la canción n de la cola, para que suene al saltar
   vestigium seek <momento>            Va a ese momento de la canción: 1:30, 90, +10 o -10
   vestigium volume [<0-100>]          Muestra o cambia el volumen (se recuerda)
   vestigium normalize [on|off]        Iguala el volumen entre canciones (activado por defecto)
@@ -54,6 +55,7 @@ Listas guardadas (las mismas que ve vestigium-gui):
   vestigium remove <id>                 Borra una lista guardada
   vestigium warm [<id>]                 Actualiza la lista y prepara su canción de arranque
                                        (todas si no hay id)
+  vestigium warm <id> <video>           Prepara esa canción para empezar la lista por ella
 
 Opciones:
   --name <texto>      Nombre de la lista (notificaciones y álbum en el widget)
@@ -162,6 +164,14 @@ async fn main() -> ExitCode {
             },
             None => return fail(&USAGE),
         },
+        // La ventana, al pasar el ratón por un disco: que suene al momento si se elige.
+        Some("prepare") => match args.get(1).and_then(|n| n.parse::<usize>().ok()).filter(|&n| n > 0) {
+            Some(n) => match custos::connect(&paths).await {
+                Some(mpv) => ordo::request_prepare(&mpv, n - 1).await,
+                None => Err("No hay nada sonando.".into()),
+            },
+            None => return fail(&USAGE),
+        },
         Some("seek") => match args.get(1).and_then(|t| ordo::parse_position(t)) {
             Some((seconds, relative)) => match custos::connect(&paths).await {
                 Some(mpv) => {
@@ -196,7 +206,11 @@ async fn main() -> ExitCode {
             }
             Ok(())
         }
-        Some("warm") => warm_all(args.get(1).cloned()).await,
+        Some("warm") => match &args[1..] {
+            // Una canción concreta: la de arranque de esa lista pasa a ser ella.
+            [list, video] => praeludium::prepare_song(list, video).await,
+            _ => warm_all(args.get(1).cloned()).await,
+        },
         Some("clear-cache") => match lustratio::clear_cache() {
             Ok(()) => {
                 println!("Caché borrada. Preparando de nuevo portadas y canciones de arranque…");
@@ -518,10 +532,10 @@ fn build_queue(opts: &Opts) -> Option<Queue> {
         Some(at) => ids.rotate_left(at),
         None => {}
     }
-    // La canción de arranque ya resuelta, si es la que toca: en orden, la primera; en aleatorio,
-    // cualquiera. Si se pidió otra, se guarda para otra vez.
+    // La canción de arranque ya resuelta, si es la que toca: la primera (en orden, o la pedida
+    // al elegir un disco, que la ventana prepara al pasar el ratón), o cualquiera en aleatorio.
     let usable = |s: &Stream| {
-        start.is_none() && if opts.shuffle { ids.contains(&s.info.id) } else { ids.first() == Some(&s.info.id) }
+        if opts.shuffle && start.is_none() { ids.contains(&s.info.id) } else { ids.first() == Some(&s.info.id) }
     };
     if praeludium::load(&list_id).is_some_and(|s| usable(&s)) {
         first = praeludium::take(&list_id);
@@ -690,6 +704,7 @@ async fn run_bridge(
     // Aleatorio o en orden: se anuncia el de ahora y se observa por si lo cambian.
     mpv.command(json!(["set_property", ordo::SHUFFLE_PROP, opts.shuffle])).await?;
     mpv.observe(base + 3, ordo::SHUFFLE_PROP).await?;
+    mpv.observe(base + 4, ordo::PREPARE_PROP).await?;
     // Los errores de mpv (no puede abrir una URL, falla yt-dlp dentro de mpv…) van al registro.
     mpv.command(json!(["request_log_messages", "error"])).await?;
 
@@ -718,7 +733,7 @@ async fn run_bridge(
         // Sin canción de arranque preparada: la primera la resuelve vestigium (~2 s con el cliente
         // sin anuncios) en vez de mpv (~9 s). Si falla, mpv lo intenta a su manera.
         if q.first.is_none() && !q.urls.is_empty() {
-            match praecursor::resolve(&q.urls[0]).await {
+            match praecursor::resolve_now(&q.urls[0]).await {
                 Ok(stream) => {
                     q.urls.remove(0);
                     q.first = Some(stream);
@@ -830,6 +845,17 @@ async fn run_bridge(
                                     tokio::spawn(async move {
                                         if let Err(e) = prefetcher.jump(&mpv, &iface, index).await {
                                             annales::error(&format!("saltar: {e}"));
+                                        }
+                                    });
+                                }
+                                continue;
+                            }
+                            ordo::PREPARE_PROP => {
+                                if let Some(index) = ordo::parse_jump(data) {
+                                    let (mpv, iface, prefetcher) = (mpv.clone(), iface.clone(), prefetcher.clone());
+                                    tokio::spawn(async move {
+                                        if let Err(e) = prefetcher.prepare(&mpv, &iface, index).await {
+                                            annales::error(&format!("preparar: {e}"));
                                         }
                                     });
                                 }

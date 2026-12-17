@@ -162,6 +162,38 @@ pub async fn resolve(url: &str) -> Result<Stream, ResolveError> {
     Err(last.expect("ATTEMPTS no está vacío"))
 }
 
+/// Como [`resolve`], para una canción que alguien está esperando (la eligió, o tiene el ratón
+/// encima): pide dos URL de visionos a la vez y se queda con la primera que YouTube sirve
+/// entera. Más o menos una de cada tres no la sirve; pidiéndolas en fila eso son ~2,5 s más.
+/// Si las dos fallan, la del cliente por defecto, sin comprobar (no queda otra mejor).
+pub async fn resolve_now(url: &str) -> Result<Stream, ResolveError> {
+    async fn checked(url: String) -> Result<Stream, ResolveError> {
+        let stream = resolve_with(&url, Some("visionos")).await?;
+        match serves_whole(&stream).await {
+            Some(false) => Err(ResolveError {
+                unavailable: false,
+                message: "YouTube solo sirve el principio del audio (visionos)".into(),
+            }),
+            _ => Ok(stream),
+        }
+    }
+    let mut racing = tokio::task::JoinSet::new();
+    for _ in 0..2 {
+        racing.spawn(checked(url.to_owned()));
+    }
+    while let Some(result) = racing.join_next().await {
+        match result {
+            Ok(Ok(stream)) => {
+                racing.abort_all(); // la otra sobra (su yt-dlp se cierra al soltarla)
+                return Ok(stream);
+            }
+            Ok(Err(e)) if e.unavailable => return Err(e),
+            _ => {}
+        }
+    }
+    resolve_with(url, None).await
+}
+
 /// Rango que se pide para comprobar una URL de `clen` bytes: el último KB (solo responde si
 /// YouTube sirve la canción entera). Sin tamaño conocido, 1 KB pasado el primer ~1 MB.
 fn probe_range(clen: Option<u64>) -> (u64, u64) {
@@ -195,6 +227,8 @@ pub async fn serves_whole(stream: &Stream) -> Option<bool> {
 pub async fn resolve_with(url: &str, client: Option<&str>) -> Result<Stream, ResolveError> {
     let other = |message: String| ResolveError { unavailable: false, message };
     let mut cmd = Command::new("yt-dlp");
+    // Si ya no hace falta (la otra de la carrera ganó), se cierra con la tarea.
+    cmd.kill_on_drop(true);
     cmd.args(["-J", "--no-playlist", "--no-warnings", "-f", "bestaudio"]);
     if let Some(client) = client {
         cmd.args(["--extractor-args", &format!("youtube:player_client={client}")]);
@@ -258,8 +292,10 @@ impl Prefetcher {
         iface: &InterfaceRef<Player>,
         entry: &str,
         original: &str,
+        urgent: bool,
     ) -> Result<Option<String>, String> {
-        let stream = match resolve(original).await {
+        let resolved = if urgent { resolve_now(original).await } else { resolve(original).await };
+        let stream = match resolved {
             Ok(stream) => stream,
             Err(e) if e.unavailable => {
                 // Borrado o privado: se quita de la cola para que no haya silencio al llegar a él.
@@ -303,6 +339,17 @@ impl Prefetcher {
     /// Salta a la entrada `index` de la cola. Si no está precargada, la resuelve antes (~2 s)
     /// en vez de dejar que mpv llame a yt-dlp (más lento y con la espera del anuncio).
     pub async fn jump(&self, mpv: &Mpv, iface: &InterfaceRef<Player>, index: i64) -> Result<(), String> {
+        let target = self.prepare(mpv, iface, index).await?;
+        // La cola pudo moverse mientras se resolvía: se busca la entrada otra vez.
+        let index = find_entry(&mpv.get("playlist").await?, &target).map_or(index, |(i, _)| i as i64);
+        mpv.command(json!(["playlist-play-index", index])).await.map(drop)
+    }
+
+    /// Deja resuelta la entrada `index` sin ponerla (la ventana lo pide al pasar el ratón por un
+    /// disco: si luego se elige, suena al momento). Devuelve cómo se llama ahora en la cola.
+    /// Si ya se está resolviendo (por la precarga o por otra petición), espera a que termine en
+    /// vez de dejar que mpv la abra por su cuenta, que es mucho más lento.
+    pub async fn prepare(&self, mpv: &Mpv, iface: &InterfaceRef<Player>, index: i64) -> Result<String, String> {
         let count = mpv.get("playlist-count").await?.as_i64().unwrap_or(0);
         if !(0..count).contains(&index) {
             return Err(format!("no hay canción {} en la cola ({count})", index + 1));
@@ -314,22 +361,31 @@ impl Prefetcher {
             None if is_youtube(&entry) => Some(entry.clone()),
             None => None,
         };
-        let mut target = entry.clone();
-        // Si ya se está precargando (p. ej. es la siguiente), mpv la abre por su cuenta.
-        if let Some(original) = original
-            && self.in_flight.lock().unwrap().insert(original.clone())
-        {
-            let swapped = self.swap(mpv, iface, &entry, &original).await;
+        let Some(original) = original else { return Ok(entry) };
+        if self.in_flight.lock().unwrap().insert(original.clone()) {
+            let swapped = self.swap(mpv, iface, &entry, &original, true).await;
             self.in_flight.lock().unwrap().remove(&original);
-            match swapped {
-                Ok(Some(direct)) => target = direct,
-                Ok(None) => {}
-                Err(e) => crate::annales::error(&format!("saltar a la canción {}: {e}", index + 1)),
-            }
+            return match swapped {
+                Ok(Some(direct)) => Ok(direct),
+                Ok(None) => Ok(entry),
+                Err(e) => {
+                    crate::annales::error(&format!("preparar la canción {}: {e}", index + 1));
+                    Ok(entry)
+                }
+            };
         }
-        // La cola pudo moverse mientras se resolvía: se busca la entrada otra vez.
-        let index = find_entry(&mpv.get("playlist").await?, &target).map_or(index, |(i, _)| i as i64);
-        mpv.command(json!(["playlist-play-index", index])).await.map(drop)
+        // Otra tarea la está resolviendo: como mucho lo que tarda yt-dlp con sus reintentos.
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(12);
+        while self.in_flight.lock().unwrap().contains(&original) && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        let ids = iface.get().await.state.resolved.clone();
+        let playlist = mpv.get("playlist").await?;
+        // Ya resuelta: la entrada nueva es la URL directa cuyo original es el de esta.
+        let direct = playlist.as_array().into_iter().flatten().filter_map(|it| it["filename"].as_str()).find(|name| {
+            ids.get(*name).is_some_and(|r| r.original == original && r.expires > now() + MIN_VALIDITY_SECS)
+        });
+        Ok(direct.map(str::to_owned).unwrap_or(entry))
     }
 
     /// mpv no pudo abrir la entrada `entry_id` (p. ej. YouTube respondió 403) y pasó a la
@@ -358,7 +414,8 @@ impl Prefetcher {
         if !self.in_flight.lock().unwrap().insert(original.clone()) {
             return Ok(()); // ya se está resolviendo
         }
-        let swapped = self.swap(mpv, iface, &entry, &original).await;
+        // Se acaba de cortar la música: alguien espera.
+        let swapped = self.swap(mpv, iface, &entry, &original, true).await;
         self.in_flight.lock().unwrap().remove(&original);
         let Some(direct) = swapped? else {
             return Ok(());
@@ -488,7 +545,7 @@ impl Prefetcher {
         if !self.in_flight.lock().unwrap().insert(original.clone()) {
             return Ok(()); // ya se está resolviendo
         }
-        let result = self.swap(mpv, iface, &entry, &original).await;
+        let result = self.swap(mpv, iface, &entry, &original, false).await;
         self.in_flight.lock().unwrap().remove(&original);
         result.map(drop)
     }

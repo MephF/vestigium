@@ -117,6 +117,16 @@ pub async fn prepare(list_id: &str, refresh: bool, exclude: Option<&str>) -> Res
     Err(last_error)
 }
 
+/// Deja lista una canción concreta como la de arranque de la lista (la ventana lo pide al pasar
+/// el ratón por un disco de una lista que no suena: si se elige, empieza al momento).
+pub async fn prepare_song(list_id: &str, video_id: &str) -> Result<(), String> {
+    if load(list_id).is_some_and(|s| s.info.id == video_id) {
+        return Ok(());
+    }
+    let stream = praecursor::resolve_now(&tabularium::watch_url(video_id)).await.map_err(|e| e.message)?;
+    save(list_id, &stream)
+}
+
 #[cfg(test)]
 mod tests {
     use super::shuffle;
