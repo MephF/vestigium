@@ -14,11 +14,12 @@ use std::ffi::OsStr;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use vestigium::tabularium::{self, Playlist};
-use vestigium::{annales, arbitrium, custos, imago, lustratio, medicus, ordo, titulus};
+use vestigium::{annales, arbitrium, caelum, custos, genus, imago, lustratio, medicus, ordo, titulus};
 
 /// Nombre del .desktop de la ventana: KDE lo usa como icono del reproductor en el widget.
 const DESKTOP_ID: &str = vestigium::ID;
@@ -408,8 +409,10 @@ struct RoomData {
     song: Option<RoomSongData>,
     /// Portada de una canción nueva, ya recortada y con la etiqueta girada.
     art: Option<Art>,
-    /// Los discos del mueble, solo cuando cambian.
-    spines: Option<Vec<SpineData>>,
+    /// Los discos del mueble y las etiquetas de sus cajones, solo cuando cambian.
+    spines: Option<Shelf>,
+    /// «Buscando géneros y años · 12 de 40» mientras se pregunta a MusicBrainz ("" si no).
+    progress: String,
 }
 
 struct RoomSongData {
@@ -423,11 +426,32 @@ struct Art {
     frames: Vec<SharedPixelBuffer<Rgba8Pixel>>,
 }
 
+#[derive(Default)]
 struct SpineData {
     id: String,
     title: String,
     artist: String,
     index: usize,
+    duration: u32,
+    /// Cajón y sitio en el mueble (ver `genus::arrange`).
+    cube: usize,
+    pos: usize,
+    /// «Rock · 1990», lo que se sepa.
+    detail: String,
+}
+
+/// Los discos ya en sus cajones, y las etiquetas de los cajones.
+type Shelf = (Vec<SpineData>, Vec<(usize, String)>);
+
+/// Cómo se ordenan los cajones (la preferencia, cargada al abrir y cambiada desde la sala).
+static ROOM_SORT: Mutex<String> = Mutex::new(String::new());
+
+/// La búsqueda de géneros y años en curso para una sala.
+struct Lookup {
+    list_id: String,
+    done: Arc<std::sync::atomic::AtomicUsize>,
+    total: usize,
+    running: Arc<AtomicBool>,
 }
 
 /// Lo que el hilo de consulta ya mandó a la sala.
@@ -436,6 +460,75 @@ struct RoomState {
     art_id: String,
     spines_key: String,
     fetching: HashSet<String>,
+    lookup: Option<Lookup>,
+}
+
+/// El año de la ficha de YouTube (de salida o, si no, de subida).
+fn titulus_year(id: &str) -> Option<i32> {
+    let d = titulus::load(id)?;
+    d.released.or(d.uploaded)?.get(..4)?.parse().ok()
+}
+
+/// Ordena los discos en sus cajones y, si el orden necesita géneros o años que aún no se
+/// saben, empieza a preguntarlos (uno por segundo, solo los de esta sala).
+fn arrange_spines(
+    state: &mut RoomState,
+    list_id: &str,
+    mut spines: Vec<SpineData>,
+) -> (Vec<SpineData>, Vec<(usize, String)>) {
+    let sort = genus::Sort::from_key(&ROOM_SORT.lock().unwrap());
+    let known: Vec<Option<genus::Info>> = spines.iter().map(|s| genus::load(&s.id)).collect();
+    let items: Vec<genus::Item> = spines
+        .iter()
+        .zip(&known)
+        .map(|(s, info)| genus::Item {
+            title: s.title.clone(),
+            artist: s.artist.clone(),
+            year: info.as_ref().and_then(|i| i.year).or_else(|| titulus_year(&s.id)),
+            genre: info.as_ref().and_then(|i| i.genre.clone()),
+            duration: s.duration,
+        })
+        .collect();
+    let (places, labels) = genus::arrange(&items, sort);
+    for ((spine, item), (cube, pos)) in spines.iter_mut().zip(&items).zip(places) {
+        spine.cube = cube;
+        spine.pos = pos;
+        let year = item.year.map(|y| y.to_string());
+        spine.detail = [item.genre.clone(), year].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+    }
+    let running = state.lookup.as_ref().is_some_and(|l| l.list_id == list_id && l.running.load(Ordering::Relaxed));
+    if sort.needs_lookup() && !running {
+        let todo: Vec<(String, String, String, Option<i32>)> = spines
+            .iter()
+            .zip(&known)
+            .filter(|(_, info)| info.is_none())
+            .map(|(s, _)| (s.id.clone(), s.title.clone(), s.artist.clone(), titulus_year(&s.id)))
+            .collect();
+        if !todo.is_empty() {
+            let done = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let flag = Arc::new(AtomicBool::new(true));
+            state.lookup = Some(Lookup {
+                list_id: list_id.to_owned(),
+                done: done.clone(),
+                total: todo.len(),
+                running: flag.clone(),
+            });
+            let list = list_id.to_owned();
+            tokio::spawn(async move {
+                for (id, title, artist, year) in todo {
+                    // Se dejó la sala o se cambió de orden: se para.
+                    let sort = genus::Sort::from_key(&ROOM_SORT.lock().unwrap());
+                    if *ROOM.lock().unwrap() != list || !sort.needs_lookup() {
+                        break;
+                    }
+                    let _ = genus::lookup(&id, &title, &artist, year).await;
+                    done.fetch_add(1, Ordering::Relaxed);
+                }
+                flag.store(false, Ordering::Relaxed);
+            });
+        }
+    }
+    (spines, labels)
 }
 
 /// La miniatura grande (1280×720) de un video, para la funda del centro de la sala.
@@ -494,11 +587,17 @@ async fn room_data(
         return None;
     }
     let list = saved(&room_id);
-    let mut data = RoomData { list_id: room_id.clone(), song: None, art: None, spines: None };
+    // Lo que cambia el orden de los cajones: la preferencia y cada pocas respuestas de MusicBrainz.
+    let lookup = state.lookup.as_ref().filter(|l| l.list_id == room_id);
+    let (done, total, running) =
+        lookup.map_or((0, 0, false), |l| (l.done.load(Ordering::Relaxed), l.total, l.running.load(Ordering::Relaxed)));
+    let progress = if running { format!("Buscando géneros y años · {done} de {total}") } else { String::new() };
+    let order = format!("{}:{}:{}", ROOM_SORT.lock().unwrap(), done / 4, running);
+    let mut data = RoomData { list_id: room_id.clone(), song: None, art: None, spines: None, progress };
     let mpv = if playing == room_id { custos::connect(paths).await } else { None };
     let Some(mpv) = mpv else {
         // La lista no suena: los discos son sus canciones guardadas, en orden.
-        let key = format!("{room_id}:");
+        let key = format!("{room_id}::{order}");
         if state.spines_key != key {
             state.spines_key = key;
             state.art_id.clear();
@@ -506,9 +605,11 @@ async fn room_data(
                 id: id.clone(),
                 title: list.titles.get(id).cloned().unwrap_or_default(),
                 artist: list.songs.get(id).map(|s| s.artist.clone()).unwrap_or_default(),
+                duration: list.songs.get(id).map_or(0, |s| s.duration),
                 index,
+                ..SpineData::default()
             });
-            data.spines = Some(spines.collect());
+            data.spines = Some(arrange_spines(state, &room_id, spines.collect()));
         }
         return Some(data);
     };
@@ -545,18 +646,27 @@ async fn room_data(
         data.art = Some(prepare_art(&id, failed).await);
     }
     // Los discos: lo que viene después y luego lo que ya sonó. Se releen al cambiar de canción.
-    let key = format!("{room_id}:{id}");
+    let key = format!("{room_id}:{id}:{order}");
     if state.spines_key != key
         && let Ok(queue) = ordo::read(&mpv, &list).await
     {
         state.spines_key = key;
         let current = queue.iter().position(|e| e.current).unwrap_or(0);
-        let order = (current + 1..queue.len()).chain(0..current);
-        let spines = order.take(MAX_SPINES).filter_map(|index| {
+        let next = (current + 1..queue.len()).chain(0..current);
+        let spines = next.take(MAX_SPINES).filter_map(|index| {
             let e = &queue[index];
-            Some(SpineData { id: e.video_id.clone()?, title: e.title.clone(), artist: e.artist.clone(), index })
+            let id = e.video_id.clone()?;
+            let duration = list.songs.get(&id).map_or(0, |s| s.duration);
+            Some(SpineData {
+                id,
+                title: e.title.clone(),
+                artist: e.artist.clone(),
+                index,
+                duration,
+                ..SpineData::default()
+            })
         });
-        data.spines = Some(spines.collect());
+        data.spines = Some(arrange_spines(state, &room_id, spines.collect()));
     }
     data.song = Some(RoomSongData { id, details, place });
     Some(data)
@@ -604,7 +714,8 @@ fn apply_room(ui: &Vestigium, room: Option<RoomData>) {
     if ROOM_SHOWN.with_borrow(|shown| *shown != room.list_id) {
         return;
     }
-    if let Some(spines) = room.spines {
+    if let Some((spines, labels)) = room.spines {
+        let cube_count = spines.iter().map(|s| s.cube as i32 + 1).max().unwrap_or(0);
         let spines: Vec<Spine> = spines
             .into_iter()
             .map(|s| {
@@ -615,10 +726,20 @@ fn apply_room(ui: &Vestigium, room: Option<RoomData>) {
                     artist: s.artist.into(),
                     color: slint::Color::from_rgb_u8(r, g, b),
                     index: s.index as i32,
+                    cube: s.cube as i32,
+                    pos: s.pos as i32,
+                    detail: s.detail.into(),
                 }
             })
             .collect();
         ui.set_room_spines(ModelRc::new(VecModel::from(spines)));
+        let labels: Vec<CubeLabel> =
+            labels.into_iter().map(|(cube, text)| CubeLabel { cube: cube as i32, text: text.into() }).collect();
+        ui.set_room_labels(ModelRc::new(VecModel::from(labels)));
+        ui.set_room_cube_count(cube_count);
+    }
+    if ui.get_room_progress().as_str() != room.progress {
+        ui.set_room_progress(room.progress.into());
     }
     match room.song {
         None => {
@@ -757,6 +878,75 @@ fn watch_engine(ui: &Vestigium) {
     });
 }
 
+/// La ventana de la casa: cada segundo, el cielo de la hora real (módulo caelum). El cielo se
+/// redibuja una vez por minuto y las nubes cada diez, en otro hilo; aquí solo se pasan las
+/// imágenes, la luz que entra a la habitación y alguna estrella fugaz.
+fn sky_window(ui: &Vestigium, clock: impl Fn() -> caelum::Moment + 'static) -> slint::Timer {
+    let c = ui.global::<Caelum>();
+    c.set_meteor(Image::from_rgba8(caelum::meteor(120, 60)));
+    let driver = Rc::new(RefCell::new(caelum::Driver::default()));
+    let clock = Rc::new(clock);
+    let weak = ui.as_weak();
+    let tick: Rc<dyn Fn()> = {
+        let (driver, clock) = (driver.clone(), clock.clone());
+        Rc::new(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let c = ui.global::<Caelum>();
+            let scale = ui.window().scale_factor();
+            let w = (c.get_glass_w() * scale).round().max(0.0) as u32;
+            let h = (c.get_glass_h() * scale).round().max(0.0) as u32;
+            let t = driver.borrow_mut().tick(&clock(), w, h);
+            c.set_night(t.sky.night as f32);
+            let (rgb, amount) = caelum::daylight(&t.sky);
+            c.set_light(slint::Color::from_rgb_u8(rgb[0], rgb[1], rgb[2]));
+            c.set_daylight(amount as f32);
+            let (sx, sy) = t.sun.unwrap_or((-1.0, 0.0));
+            c.set_sun_x(sx as f32);
+            c.set_sun_y(sy as f32);
+            if let Some((x, y)) = t.meteor {
+                c.set_meteor_x(x as f32);
+                c.set_meteor_y(y as f32);
+                c.set_meteor_serial(c.get_meteor_serial().wrapping_add(1));
+            }
+            let sky = t.sky;
+            let paint = |make: Box<dyn FnOnce() -> SharedPixelBuffer<Rgba8Pixel> + Send>, clouds: bool| {
+                let weak = ui.as_weak();
+                std::thread::spawn(move || {
+                    let image = make();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = weak.upgrade() {
+                            let c = ui.global::<Caelum>();
+                            if clouds {
+                                c.set_clouds(Image::from_rgba8(image));
+                            } else {
+                                c.set_sky(Image::from_rgba8(image));
+                            }
+                        }
+                    });
+                });
+            };
+            if t.redraw_sky {
+                paint(Box::new(move || caelum::render(&sky, w, h)), false);
+            }
+            if t.redraw_clouds {
+                paint(Box::new(move || caelum::clouds(&sky, w * 2, h * 3 / 4)), true);
+            }
+        })
+    };
+    c.on_sun_clicked({
+        let tick = tick.clone();
+        move || {
+            if driver.borrow_mut().sun_clicked(&clock()) {
+                tick();
+            }
+        }
+    });
+    tick();
+    let timer = slint::Timer::default();
+    timer.start(slint::TimerMode::Repeated, Duration::from_secs(1), move || tick());
+    timer
+}
+
 fn main() -> Result<(), slint::PlatformError> {
     annales::install_panic_hook();
     tabularium::migrate_legacy();
@@ -769,6 +959,7 @@ fn main() -> Result<(), slint::PlatformError> {
     slint::set_xdg_app_id(DESKTOP_ID)?;
     refresh(&ui);
     watch_engine(&ui);
+    let _sky = sky_window(&ui, caelum::now);
     // Las canciones de arranque caducan a las ~6 h: al abrir la ventana se renuevan en segundo
     // plano, para que ▶ suene al instante.
     run_engine(["warm"]);
@@ -1017,6 +1208,16 @@ fn main() -> Result<(), slint::PlatformError> {
         run_engine(["sleep".to_owned(), arg]);
     });
 
+    let sort = arbitrium::load().room_sort;
+    *ROOM_SORT.lock().unwrap() = sort.clone();
+    ui.set_room_sort(sort.into());
+    ui.on_set_room_sort(|key| {
+        let key = genus::Sort::from_key(&key).key();
+        *ROOM_SORT.lock().unwrap() = key.to_owned();
+        if let Err(e) = arbitrium::update(|s| s.room_sort = key.to_owned()) {
+            annales::error(&format!("no se pudo guardar el orden de la sala: {e}"));
+        }
+    });
     ui.set_effects(arbitrium::load().effects);
     ui.on_set_effects(|on| {
         if let Err(e) = arbitrium::update(|s| s.effects = on) {
@@ -1148,6 +1349,7 @@ mod tests {
         record!(on_filter_queue, "filter", text);
         record!(on_effect, "effect", name);
         record!(on_set_effects, "set-effects", on);
+        record!(on_set_room_sort, "sort", key);
         {
             let calls = calls.clone();
             ui.on_choose_song(move |list, spine| calls.borrow_mut().push(format!("choose {list} {}", spine.id)));
@@ -1214,8 +1416,9 @@ mod tests {
         let _ = rx.await;
     }
 
-    fn spine(id: &str, title: &str) -> Spine {
-        Spine { id: id.into(), title: title.into(), artist: "Artista".into(), index: 0, ..Default::default() }
+    /// Un disco en el primer cajón, en el sitio `pos`.
+    fn spine(id: &str, title: &str, pos: i32) -> Spine {
+        Spine { id: id.into(), title: title.into(), artist: "Artista".into(), pos, ..Default::default() }
     }
 
     /// Comprueba que desde el último `expect` se registraron exactamente estas acciones.
@@ -1262,16 +1465,29 @@ mod tests {
 
         // La sala de la lista que suena: cada lomo es una canción; al elegir uno, suena.
         ui.set_room_spines(ModelRc::new(VecModel::from(vec![
-            spine("s0", "Uno"),
-            spine("s1", "Dos"),
-            spine("s2", "Tres"),
+            spine("s0", "Uno", 0),
+            spine("s1", "Dos", 1),
+            spine("s2", "Tres", 2),
         ])));
+        ui.set_room_cube_count(1);
         ui.set_room_song(RoomSong { id: "s0".into(), title: "Canción uno".into(), ..Default::default() });
         ui.set_room_serial(1);
         click(&ui, "Abrir Tiny Desk").await;
         assert!(visible(&ui, "Canción uno"), "la sala muestra la canción que suena");
         click(&ui, "Disco Dos").await;
         expect(&calls, "elegir un disco", &["choose PL1 s1"]);
+        // El orden de los cajones: se elige en su menú y se recuerda.
+        // (A 960 px el botón dice solo el orden, sin «Ordenar:».)
+        click(&ui, "Lista").await;
+        // La opción, por su acción de accesibilidad (el menú es una ventana aparte).
+        let option = ElementHandle::find_by_accessible_label(&ui, "Década")
+            .find(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button))
+            .expect("la opción «Década» del menú");
+        option.invoke_accessible_default_action();
+        wait(20).await;
+        expect(&calls, "ordenar por década", &["sort decada"]);
+        assert_eq!(ui.get_room_sort(), "decada");
+        assert!(visible(&ui, "Década"), "el botón muestra el orden nuevo");
         // Cuando el motor cambia de canción: guarda el disco, saca la funda y pone la aguja.
         ui.set_room_song(RoomSong { id: "s1".into(), title: "Canción dos".into(), ..Default::default() });
         ui.set_room_serial(2);

@@ -6,7 +6,8 @@
 //! `estanteria` llena la estantería con 20 listas; `sala` abre la sala de la que suena y
 //! `sala-lista` la de una que no suena.
 //!
-//! Las portadas salen de la caché de Vestigium, si las hay.
+//! Las portadas salen de la caché de Vestigium, si las hay. El cielo de la ventana es el de
+//! ahora; `MUESTRA_HORA=HH:MM` lo pone a otra hora y `MUESTRA_ECLIPSE=1` trae el eclipse.
 
 use slint::{Image, ModelRc, VecModel};
 
@@ -73,21 +74,123 @@ fn room(ui: &Vestigium, playing: bool) {
         });
         ui.set_room_serial(1);
     }
+    // 60 discos de prueba con artista, año, género y duración: `MUESTRA_ORDEN=decada` (o
+    // artista, genero, duracion) los ordena en sus cajones como en la app.
+    use vestigium::genus;
+    let artists = [
+        "Soda Stereo",
+        "Carín León",
+        "Panther",
+        "Aterciopelados",
+        "Bomba Estéreo",
+        "Café Tacvba",
+        "Héroes del Silencio",
+        "Mon Laferte",
+    ];
+    let genres = [
+        Some("Rock"),
+        Some("Regional mexicano"),
+        None,
+        Some("Rock"),
+        Some("Electrónica"),
+        Some("Rock"),
+        Some("Rock"),
+        Some("Pop"),
+    ];
     let titles = ["Tiny Desk Concert", "Estoy Bien", "La Leyenda Del Hada Y El Mago", "Canción del Mariachi", "Lluvia"];
-    let spines: Vec<Spine> = (0..40)
-        .map(|i| {
+    let items: Vec<genus::Item> = (0..60)
+        .map(|i| genus::Item {
+            title: format!("{} {}", titles[i % titles.len()], i + 1),
+            artist: artists[i % artists.len()].into(),
+            year: (i % 7 != 3).then_some(1975 + (i as i32 * 7) % 50),
+            genre: genres[i % genres.len()].map(str::to_owned),
+            duration: 150 + (i as u32 * 37) % 500,
+        })
+        .collect();
+    let sort = genus::Sort::from_key(&std::env::var("MUESTRA_ORDEN").unwrap_or_default());
+    ui.set_room_sort(sort.key().into());
+    let (places, labels) = genus::arrange(&items, sort);
+    ui.set_room_cube_count(places.iter().map(|p| p.0 as i32 + 1).max().unwrap_or(0));
+    let spines: Vec<Spine> = items
+        .iter()
+        .zip(places)
+        .enumerate()
+        .map(|(i, (item, (cube, pos)))| {
             let id = format!("v{i}");
             let (r, g, b) = vestigium::imago::spine_color(&id);
+            let detail =
+                [item.genre.clone(), item.year.map(|y| y.to_string())].into_iter().flatten().collect::<Vec<_>>();
             Spine {
                 id: id.into(),
-                title: format!("{} {}", titles[i % titles.len()], i + 1).into(),
-                artist: "NPR Music".into(),
+                title: item.title.clone().into(),
+                artist: item.artist.clone().into(),
                 color: slint::Color::from_rgb_u8(r, g, b),
                 index: i as i32,
+                cube: cube as i32,
+                pos: pos as i32,
+                detail: detail.join(" · ").into(),
             }
         })
         .collect();
+    let labels: Vec<CubeLabel> =
+        labels.into_iter().map(|(cube, text)| CubeLabel { cube: cube as i32, text: text.into() }).collect();
+    ui.set_room_labels(ModelRc::new(VecModel::from(labels)));
     ui.set_room_spines(ModelRc::new(VecModel::from(spines)));
+}
+
+/// El cielo de la ventana, como en la app. `MUESTRA_HORA=HH:MM` lo pone a esa hora de hoy y
+/// `MUESTRA_ECLIPSE=1` trae el eclipse (como cinco clics en el sol).
+fn sky(ui: &Vestigium) -> slint::Timer {
+    use std::{cell::RefCell, rc::Rc};
+    use vestigium::caelum;
+    let shift = std::env::var("MUESTRA_HORA").ok().and_then(|hm| {
+        let (h, m) = hm.split_once(':')?;
+        let want = h.parse::<i64>().ok()? * 3600 + m.parse::<i64>().ok()? * 60;
+        let now = caelum::now();
+        Some(want - (now.unix + now.offset).rem_euclid(86400))
+    });
+    let clock = move || {
+        let m = caelum::now();
+        caelum::Moment { unix: m.unix + shift.unwrap_or(0), ..m }
+    };
+    let c = ui.global::<Caelum>();
+    c.set_meteor(Image::from_rgba8(caelum::meteor(120, 60)));
+    let driver = Rc::new(RefCell::new(caelum::Driver::default()));
+    if std::env::var_os("MUESTRA_ECLIPSE").is_some() {
+        for _ in 0..5 {
+            driver.borrow_mut().sun_clicked(&clock());
+        }
+    }
+    let weak = ui.as_weak();
+    let tick = move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let c = ui.global::<Caelum>();
+        let scale = ui.window().scale_factor();
+        let (w, h) = ((c.get_glass_w() * scale) as u32, (c.get_glass_h() * scale) as u32);
+        let t = driver.borrow_mut().tick(&clock(), w, h);
+        c.set_night(t.sky.night as f32);
+        let (rgb, amount) = caelum::daylight(&t.sky);
+        c.set_light(slint::Color::from_rgb_u8(rgb[0], rgb[1], rgb[2]));
+        c.set_daylight(amount as f32);
+        let (sx, sy) = t.sun.unwrap_or((-1.0, 0.0));
+        c.set_sun_x(sx as f32);
+        c.set_sun_y(sy as f32);
+        if std::env::var_os("MUESTRA_FUGAZ").is_some() || t.meteor.is_some() {
+            let (x, y) = t.meteor.unwrap_or((0.2, 0.1));
+            c.set_meteor_x(x as f32);
+            c.set_meteor_y(y as f32);
+            c.set_meteor_serial(c.get_meteor_serial() + 1);
+        }
+        if t.redraw_sky {
+            c.set_sky(Image::from_rgba8(caelum::render(&t.sky, w, h)));
+        }
+        if t.redraw_clouds {
+            c.set_clouds(Image::from_rgba8(caelum::clouds(&t.sky, w * 2, h * 3 / 4)));
+        }
+    };
+    let timer = slint::Timer::default();
+    timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(500), tick);
+    timer
 }
 
 fn main() {
@@ -204,5 +307,6 @@ fn main() {
         ui.set_uninstall_open(true);
     }
 
+    let _sky = sky(&ui);
     ui.run().unwrap();
 }
