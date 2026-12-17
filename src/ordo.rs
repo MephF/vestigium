@@ -67,6 +67,42 @@ pub fn build(playlist: &Value, ids: &Value, saved: &Playlist, current_title: Opt
         .collect()
 }
 
+/// Texto para comparar al buscar: en minúsculas y sin tildes («Canción» y «cancion» son lo
+/// mismo).
+pub fn fold(text: &str) -> String {
+    text.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'ö' | 'õ' | 'ø' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ñ' => 'n',
+            'ç' => 'c',
+            other => other,
+        })
+        .collect()
+}
+
+/// Posiciones de las canciones cuyo título o artista contienen todas las palabras buscadas,
+/// sin distinguir tildes ni mayúsculas. Sin nada que buscar, todas.
+pub fn search(entries: &[Entry], query: &str) -> Vec<usize> {
+    let words: Vec<String> = fold(query).split_whitespace().map(str::to_owned).collect();
+    entries
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| {
+            if words.is_empty() {
+                return true;
+            }
+            let haystack = fold(&format!("{} {}", e.title, e.artist));
+            words.iter().all(|w| haystack.contains(w.as_str()))
+        })
+        .map(|(i, _)| i)
+        .collect()
+}
+
 /// Un momento de la canción escrito por una persona: «90», «1:30» o «1:02:05» (absoluto), o
 /// con signo, «+10» o «-1:00», relativo a donde va. Devuelve los segundos y si es relativo.
 pub fn parse_position(text: &str) -> Option<(f64, bool)> {
@@ -187,6 +223,40 @@ mod tests {
         assert_eq!(q[0].title, "Suena ahora");
         let q = build(&playlist, &Value::Null, &Playlist::default(), Some("https://music.youtube.com/watch?v=zzz"));
         assert_eq!(q[0].title, "Canción 1");
+    }
+
+    #[test]
+    fn busca_sin_tildes_ni_mayusculas() {
+        let entry =
+            |title: &str, artist: &str| Entry { title: title.into(), artist: artist.into(), ..Entry::default() };
+        let list = [
+            entry("Canción del Mariachi", "Antonio Banderas"),
+            entry("La Leyenda Del Hada Y El Mago", "Rata Blanca"),
+            entry("Estoy Bien", "PANTHER"),
+        ];
+        assert_eq!(search(&list, "cancion"), [0]);
+        assert_eq!(search(&list, "CANCIÓN"), [0]);
+        assert_eq!(search(&list, "rata"), [1], "también por artista");
+        assert_eq!(search(&list, "hada mago"), [1], "todas las palabras, en cualquier orden");
+        assert_eq!(search(&list, "hada bien"), Vec::<usize>::new());
+        assert_eq!(search(&list, "  "), [0, 1, 2]);
+    }
+
+    #[test]
+    fn busca_rapido_en_una_lista_grande() {
+        let list: Vec<Entry> = (0..3301)
+            .map(|i| Entry {
+                title: format!("Canción número {i} (En Vivo) feat. Alguién Más"),
+                artist: format!("Artista {i}"),
+                ..Entry::default()
+            })
+            .collect();
+        let start = std::time::Instant::now();
+        let found = search(&list, "numero 3300");
+        let took = start.elapsed();
+        assert_eq!(found, [3300]);
+        // Una tecla no debería trabar la ventana: bastante menos que un fotograma.
+        assert!(took.as_millis() < 50, "buscar en 3301 canciones tardó {took:?}");
     }
 
     #[test]
