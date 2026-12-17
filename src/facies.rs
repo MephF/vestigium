@@ -138,6 +138,18 @@ fn to_item(p: &Playlist, playing_id: &str) -> PlaylistItem {
 fn refresh(ui: &Vestigium) {
     let playing = ui.get_now_id();
     let items: Vec<PlaylistItem> = tabularium::load().iter().map(|p| to_item(p, &playing)).collect();
+    // La sala abierta sigue a su lista: si empieza a sonar o cambia de nombre se ve al momento,
+    // y si se eliminó, se vuelve a la estantería.
+    if ui.get_room_open() {
+        let id = ui.get_room().id;
+        match items.iter().find(|p| p.id == id) {
+            Some(p) => ui.set_room(p.clone()),
+            None => ui.set_room_open(false),
+        }
+    }
+    if ui.get_selected() > items.len() as i32 {
+        ui.set_selected(-1);
+    }
     ui.set_playlists(ModelRc::new(VecModel::from(items)));
 }
 
@@ -856,6 +868,44 @@ mod tests {
         click(&ui, "Opciones de Tiny Desk").await;
         click(&ui, "Eliminar").await;
         expect(&calls, "menú ⋮ → imagen y eliminar", &["change-image PL2", "remove PL1"]);
+
+        // Un clic en la funda abre su sala; desde ahí se reproduce. Esc y la flecha vuelven.
+        click(&ui, "Abrir Tiny Desk").await;
+        assert!(ui.get_room_open() && ui.get_room().id == "PL1", "la funda abre su sala");
+        click(&ui, "Reproducir la lista").await;
+        expect(&calls, "▶ en la sala", &["play PL1"]);
+        key(&ui, Key::Escape);
+        assert!(!ui.get_room_open(), "Esc vuelve a la estantería");
+        click(&ui, "Abrir Mi lista").await;
+        assert!(visible(&ui, "Reproducir la lista"));
+        // Si empieza a sonar con la sala abierta, el botón pasa a detener (lo hace refresh()).
+        ui.set_room(PlaylistItem { playing: true, ..ui.get_room() });
+        assert!(visible(&ui, "Detener la lista"), "en la sala de la que suena, el botón detiene");
+        click(&ui, "Volver a la estantería").await;
+        assert!(!ui.get_room_open(), "la flecha vuelve a la estantería");
+        expect(&calls, "abrir y cerrar salas no toca la música", &[]);
+
+        // Con el teclado: las flechas eligen una funda, Enter abre su sala, Esc suelta la elección.
+        key(&ui, Key::RightArrow);
+        assert_eq!(ui.get_selected(), 0, "la primera flecha elige la primera funda");
+        key(&ui, Key::RightArrow);
+        key(&ui, Key::Return);
+        assert!(ui.get_room_open() && ui.get_room().id == "PL2", "Enter abre la sala de la elegida");
+        key(&ui, Key::Escape);
+        key(&ui, Key::RightArrow);
+        key(&ui, Key::RightArrow);
+        key(&ui, Key::RightArrow);
+        assert_eq!(ui.get_selected(), 2, "la última es el hueco «+»");
+        key(&ui, Key::Escape);
+        assert_eq!(ui.get_selected(), -1);
+
+        // El hueco «+» lleva el cursor al campo del enlace.
+        click(&ui, "Añadir una lista").await;
+        ui.window().dispatch_event(WindowEvent::KeyPressed { text: "x".into() });
+        assert_eq!(ui.get_url_text(), "x", "tras «+» se escribe en el campo del enlace");
+        key(&ui, Key::Escape);
+        ui.set_url_text("".into());
+        expect(&calls, "flechas, Enter y «+»", &[]);
 
         // Añadir una lista: sin enlace el botón no hace nada.
         click(&ui, "Añadir").await;

@@ -1,7 +1,9 @@
 //! Muestra de la ventana con datos de prueba, para revisar el diseño sin el motor ni sonido.
 //! No se instala: solo sirve para hacer capturas mientras se trabaja en la interfaz.
 //!
-//!     cargo run --example muestra [vacia|cola|desinstalar|acerca|officina|completa] [ANCHOxALTO]
+//!     cargo run --example muestra [vacia|estanteria|sala|cola|desinstalar|acerca|officina|completa] [ANCHOxALTO]
+//!
+//! `estanteria` llena la estantería con 20 listas; `sala` abre la sala de la que suena.
 //!
 //! Las portadas salen de la caché de Vestigium, si las hay.
 
@@ -33,11 +35,24 @@ fn main() {
         ui.set_experimental(true);
     }
 
-    let lists = [
-        ("PLOPp_anuXCrE", "NPR Tiny Desk Concerts: Mis Favoritos", "40 canciones", true),
-        ("PLXab0g97CJi8", "Little Piece Of Me", "3301 canciones", false),
-        ("PLsin", "Para estudiar", "12 canciones", false),
+    let mut lists = vec![
+        ("PLOPp_anuXCrE", "NPR Tiny Desk Concerts: Mis Favoritos".to_owned(), "40 canciones".to_owned(), true),
+        ("PLXab0g97CJi8", "Little Piece Of Me".to_owned(), "3301 canciones".to_owned(), false),
+        ("PLsin", "Para estudiar".to_owned(), "12 canciones".to_owned(), false),
     ];
+    if mode == "estanteria" {
+        let names = ["Domingo lento", "Para correr", "Viaje en carretera", "Lluvia", "Clásicos", "Noche"];
+        for i in 0..17 {
+            // Repite las portadas que haya en la caché; una de cada tres, sin portada.
+            let id = ["PLOPp_anuXCrE", "PLXab0g97CJi8", "PLsin"][i % 3];
+            lists.push((
+                id,
+                format!("{} {}", names[i % names.len()], i / names.len() + 1),
+                format!("{} canciones", 10 + i * 7),
+                false,
+            ));
+        }
+    }
     if mode != "vacia" {
         let items: Vec<PlaylistItem> = lists
             .iter()
@@ -45,8 +60,8 @@ fn main() {
                 let image = cover("covers", id);
                 PlaylistItem {
                     id: (*id).into(),
-                    name: (*name).into(),
-                    subtitle: (*sub).into(),
+                    name: name.as_str().into(),
+                    subtitle: sub.as_str().into(),
                     has_cover: image.is_some(),
                     cover: image.unwrap_or_default(),
                     custom_icon: false,
@@ -54,6 +69,10 @@ fn main() {
                 }
             })
             .collect();
+        if mode == "sala" {
+            ui.set_room(items[0].clone());
+            ui.set_room_open(true);
+        }
         ui.set_playlists(ModelRc::new(VecModel::from(items)));
 
         ui.set_now_active(true);

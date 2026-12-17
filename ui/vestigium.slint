@@ -153,6 +153,7 @@ component PillInput inherits Rectangle {
     in-out property <string> text;
     // Si el cursor está en el campo: entonces el espacio escribe en vez de pausar.
     out property <bool> typing: input.has-focus;
+    forward-focus: input;
     callback accepted(string);
     callback edited(string);
 
@@ -485,41 +486,161 @@ component Cover inherits Rectangle {
     }
 }
 
-component PlaylistRow inherits Rectangle {
+// La madera de los estantes y la luz de la habitación.
+global Room {
+    out property <color> wall-top: #241a15;
+    out property <color> wall-bottom: #120e0c;
+    out property <color> lamp: #ffb46a;
+    out property <color> wood-light: #8f5f39;
+    out property <color> wood: #6b4427;
+    out property <color> wood-dark: #44291a;
+    out property <color> cardboard: #3a2d24;
+    // Proporciones de cada hueco del estante, respecto al lado de la funda.
+    out property <float> headroom: 0.32; // espacio encima, para el disco que asoma
+    out property <length> plank: 16px;
+    out property <length> caption: 52px;
+}
+
+// Un disco de vinilo: el del icono de la app, con sus surcos de huella, y un filo que brilla
+// con la luz de la lámpara para que se distinga de la pared.
+component Vinyl inherits Rectangle {
+    in property <bool> officina;
+    Image {
+        width: 100%;
+        height: 100%;
+        source: root.officina ? @image-url("../assets/vestigium-officina.svg") : @image-url("../assets/vestigium.svg");
+        image-fit: contain;
+    }
+    // El disco del SVG ocupa 120 de sus 128 px de radio. La lámpara lo ilumina desde arriba.
+    Rectangle {
+        width: root.width * 120 / 128;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: 1.5px;
+        border-color: Room.lamp.with-alpha(0.55);
+        background: @linear-gradient(180deg, Room.lamp.with-alpha(0.22) 0%, Room.lamp.with-alpha(0) 45%);
+    }
+}
+
+// La funda cuadrada de una lista: su portada, o cartón con una nota si no tiene.
+component SleeveArt inherits Rectangle {
     in property <PlaylistItem> item;
+    border-radius: 3px;
+    clip: true;
+    background: Room.cardboard;
+    drop-shadow-blur: 14px;
+    drop-shadow-offset-y: 6px;
+    drop-shadow-color: #000000a0;
+
+    if root.item.has-cover: Image {
+        width: 100%;
+        height: 100%;
+        source: root.item.cover;
+        image-fit: cover;
+    }
+    if !root.item.has-cover: Icon {
+        source: Icons.note;
+        size: root.width * 0.38;
+        color: #ffffff40;
+    }
+    // Un brillo de cartón plastificado y un filo claro.
+    Rectangle {
+        background: @linear-gradient(135deg, #ffffff14 0%, #ffffff00 45%);
+        border-radius: parent.border-radius;
+        border-width: 1px;
+        border-color: #ffffff14;
+    }
+}
+
+// Una lista en la estantería: la funda de pie sobre el estante, con su nombre debajo. La que
+// suena tiene el disco asomando por arriba. Un clic abre su sala; ▶ la reproduce sin entrar.
+component Sleeve inherits Rectangle {
+    in property <PlaylistItem> item;
+    in property <length> size;
+    in property <bool> selected; // elegida con el teclado
+    in property <bool> officina;
+    callback open();
     callback play();
     callback rename();
     callback change-image();
     callback reset-image();
     callback remove();
 
-    height: Sizes.cover + 2 * Space.xs;
-    border-radius: Radius.md;
-    background: root.item.playing ? Palette.accent-soft : row-touch.has-hover ? Palette.hover : transparent;
+    property <length> top: root.size * Room.headroom;
+    property <bool> lifted: touch.has-hover;
 
-    row-touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.play(); }
+    width: root.size;
+    height: root.top + root.size + Room.plank + Space.sm + Room.caption;
+
+    // El disco, detrás de la funda. Sale despacio al empezar a sonar.
+    Vinyl {
+        officina: root.officina;
+        width: root.size * 0.92;
+        height: self.width;
+        x: (root.size - self.width) / 2 + (root.item.playing ? root.size * 0.05 : 0);
+        y: root.item.playing ? root.top - root.size * 0.3 : root.top + root.size * 0.04;
+        animate x, y { duration: 450ms; easing: ease-out; }
     }
 
-    HorizontalLayout {
-        padding: Space.xs;
-        padding-right: Space.sm;
-        spacing: Space.md;
+    art := SleeveArt {
+        item: root.item;
+        width: root.size;
+        height: root.size;
+        y: root.top - (root.lifted ? 4px : 0);
+        animate y { duration: 120ms; easing: ease-out; }
 
-        Cover {
-            source: root.item.cover;
-            has-image: root.item.has-cover;
+        // El botón va dentro del área de la funda: con el ratón sobre ▶, la funda sigue alzada.
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.open(); }
+
+            // ▶ aparece al pasar el ratón; en la que suena, ■ siempre a la vista.
+            Rectangle {
+                x: parent.width - self.width - Space.sm;
+                y: parent.height - self.height - Space.sm;
+                width: Sizes.control-lg;
+                height: self.width;
+                opacity: root.item.playing || root.lifted ? 1 : 0;
+                animate opacity { duration: 120ms; }
+                IconButton {
+                    icon: root.item.playing ? Icons.stop : Icons.play;
+                    label: (root.item.playing ? "Detener " : "Reproducir ") + root.item.name;
+                    accent: true;
+                    size: Sizes.control-lg;
+                    icon-size: 28px;
+                    clicked => { root.play(); }
+                }
+            }
         }
+    }
 
+    // Marco de la elegida con el teclado.
+    if root.selected: Rectangle {
+        x: art.x - 5px;
+        y: art.y - 5px;
+        width: art.width + 10px;
+        height: art.height + 10px;
+        border-radius: 7px;
+        border-width: 2px;
+        border-color: Palette.text;
+    }
+
+    accessible-role: button;
+    accessible-label: "Abrir " + root.item.name;
+    accessible-action-default => { root.open(); }
+
+    HorizontalLayout {
+        y: root.top + root.size + Room.plank + Space.sm;
+        height: Room.caption;
+        spacing: Space.xxs;
         VerticalLayout {
-            alignment: center;
-            spacing: Space.xxs;
+            alignment: start;
             horizontal-stretch: 1;
+            spacing: 2px;
             Text {
                 text: root.item.name;
-                color: root.item.playing ? Palette.accent : Palette.text;
-                font-size: Fonts.md;
+                color: root.item.playing ? root.officina ? Palette.officina : Palette.accent : Palette.text;
+                font-size: Fonts.base;
                 font-weight: Fonts.semibold;
                 overflow: elide;
             }
@@ -530,31 +651,21 @@ component PlaylistRow inherits Rectangle {
                 overflow: elide;
             }
         }
-
         VerticalLayout {
-            alignment: center;
-            IconButton {
-                icon: root.item.playing ? Icons.stop : Icons.play;
-                label: (root.item.playing ? "Detener " : "Reproducir ") + root.item.name;
-                accent: true;
-                size: Sizes.control-lg;
-                icon-size: 28px;
-                clicked => { root.play(); }
-            }
-        }
-        VerticalLayout {
-            alignment: center;
+            alignment: start;
             IconButton {
                 icon: Icons.more;
                 label: "Opciones de " + root.item.name;
+                size: 32px;
+                icon-size: Sizes.icon-sm;
                 clicked => { menu.show(); }
             }
         }
     }
 
     menu := PopupWindow {
-        x: root.width - self.width - Space.sm;
-        y: root.height - Space.sm;
+        x: root.width - self.width;
+        y: root.top + root.size + Room.plank + Space.sm + 36px;
         width: 240px;
 
         MenuSurface {
@@ -582,6 +693,67 @@ component PlaylistRow inherits Rectangle {
                     clicked => { root.remove(); }
                 }
             }
+        }
+    }
+}
+
+// El último hueco de la estantería: añadir una lista.
+component AddSleeve inherits Rectangle {
+    in property <length> size;
+    in property <bool> selected;
+    callback clicked();
+
+    property <length> top: root.size * Room.headroom;
+    width: root.size;
+    height: root.top + root.size + Room.plank + Space.sm + Room.caption;
+    accessible-role: button;
+    accessible-label: "Añadir una lista";
+    accessible-action-default => { root.clicked(); }
+
+    Rectangle {
+        y: root.top;
+        width: root.size;
+        height: root.size;
+        border-radius: 3px;
+        border-width: 2px;
+        border-color: touch.has-hover ? #ffffff40 : #ffffff1f;
+        background: touch.has-hover ? #ffffff10 : #ffffff06;
+        Icon {
+            source: Icons.add;
+            size: root.size * 0.28;
+            color: touch.has-hover ? Palette.text : Palette.subtle;
+        }
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+    }
+    if root.selected: Rectangle {
+        x: -5px;
+        y: root.top - 5px;
+        width: root.size + 10px;
+        height: root.size + 10px;
+        border-radius: 7px;
+        border-width: 2px;
+        border-color: Palette.text;
+    }
+    VerticalLayout {
+        y: root.top + root.size + Room.plank + Space.sm;
+        height: Room.caption;
+        alignment: start;
+        spacing: 2px;
+        Text {
+            text: "Añadir una lista";
+            color: Palette.text;
+            font-size: Fonts.base;
+            font-weight: Fonts.semibold;
+            overflow: elide;
+        }
+        Text {
+            text: "Pega su enlace arriba";
+            color: Palette.muted;
+            font-size: Fonts.sm;
+            overflow: elide;
         }
     }
 }
@@ -785,6 +957,11 @@ export component Vestigium inherits Window {
     forward-focus: keys;
 
     in property <[PlaylistItem]> playlists;
+    // La sala de una lista, abierta encima de la estantería.
+    in-out property <PlaylistItem> room;
+    in-out property <bool> room-open;
+    // La funda elegida con el teclado (-1: ninguna; playlists.length: el hueco «+»).
+    in-out property <int> selected: -1;
     in-out property <string> url-text;
     in property <bool> busy;
     in property <string> message;
@@ -866,6 +1043,28 @@ export component Vestigium inherits Window {
         }
     }
 
+    function open-room(item: PlaylistItem) {
+        root.room = item;
+        root.room-open = true;
+        root.selected = -1;
+        keys.focus();
+    }
+    // Elige una funda con el teclado y desplaza la estantería para que se vea.
+    function select(i: int) {
+        root.selected = i;
+        let top = shelf.grid-top + Math.floor(i / shelf.cols) * shelf.row-height;
+        if top + shelf.content-y < 0 {
+            shelf.content-y = -top;
+        } else if top + shelf.row-height + shelf.content-y > shelf.height {
+            shelf.content-y = -(top + shelf.row-height - shelf.height);
+        }
+    }
+    changed room-open => {
+        if !self.room-open {
+            keys.focus();
+        }
+    }
+
     // Atajos de teclado: F11, pantalla completa; Esc cierra lo que esté abierto encima.
     // Se miran antes que el campo de texto, que si no se quedaría con ellas; las demás teclas
     // siguen su camino.
@@ -892,6 +1091,14 @@ export component Vestigium inherits Window {
                     root.close-queue();
                     return accept;
                 }
+                if root.room-open {
+                    root.room-open = false;
+                    return accept;
+                }
+                if root.selected >= 0 {
+                    root.selected = -1;
+                    return accept;
+                }
                 if root.full-screen {
                     root.full-screen = false;
                     return accept;
@@ -900,7 +1107,37 @@ export component Vestigium inherits Window {
             reject
         }
         // Espacio: pausa y reanuda. Llega aquí solo si ningún campo de texto lo usó para escribir.
+        // Las flechas eligen una funda de la estantería y Enter la abre.
         key-pressed(event) => {
+            if !root.room-open && !root.queue-open && !root.uninstall-open && !root.about-open {
+                let last = root.playlists.length; // el hueco «+»
+                let at = root.selected;
+                if event.text == Key.RightArrow {
+                    root.select(at < 0 ? 0 : min(last, at + 1));
+                    return accept;
+                }
+                if event.text == Key.LeftArrow {
+                    root.select(at < 0 ? 0 : max(0, at - 1));
+                    return accept;
+                }
+                if event.text == Key.DownArrow {
+                    root.select(at < 0 ? 0 : min(last, at + shelf.cols));
+                    return accept;
+                }
+                if event.text == Key.UpArrow {
+                    root.select(at < 0 ? 0 : max(0, at - shelf.cols));
+                    return accept;
+                }
+                if event.text == Key.Return && at >= 0 {
+                    if at < last {
+                        root.open-room(root.playlists[at]);
+                    } else {
+                        root.selected = -1;
+                        url-field.focus();
+                    }
+                    return accept;
+                }
+            }
             if event.text == Key.Space && !event.modifiers.control && !event.modifiers.alt {
                 if root.now-active {
                     root.play-pause();
@@ -1022,77 +1259,212 @@ export component Vestigium inherits Window {
                     clicked => { keys.focus(); }
                 }
 
-                // Un velo del color de la app arriba, como el de Spotify sobre cada página.
+                // La pared de la habitación, con la luz cálida de una lámpara arriba.
                 Rectangle {
-                    x: 0;
-                    y: 0;
-                    width: parent.width;
-                    height: 260px;
-                    background: @linear-gradient(180deg, root.tint.with-alpha(0.22) 0%, root.tint.with-alpha(0) 100%);
+                    background: @linear-gradient(180deg, Room.wall-top 0%, Room.wall-bottom 100%);
+                }
+                Rectangle {
+                    x: (parent.width - self.width) / 2;
+                    y: -self.height * 0.45;
+                    width: max(900px, parent.width);
+                    height: self.width * 0.7;
+                    background: @radial-gradient(circle, Room.lamp.with-alpha(0.16) 0%, Room.lamp.with-alpha(0.05) 40%, Room.lamp.with-alpha(0) 70%);
                 }
 
-                VerticalLayout {
-                    padding: Space.lg;
-                    padding-bottom: 0;
-                    spacing: Space.md;
+                // Tabularium: la estantería. Cada lista es una funda de pie sobre un estante de
+                // madera; caben tantas por estante como permita el ancho.
+                shelf := Flickable {
+                    property <length> pad: Space.lg;
+                    property <length> gap: Space.lg;
+                    property <length> avail: self.width - 2 * self.pad;
+                    // Fundas de unos 190 px, y más grandes en pantallas anchas (hasta 280 px).
+                    property <length> target: max(190px, min(250px, self.avail / 9));
+                    out property <int> cols: max(2, Math.floor((self.avail + self.gap) / (self.target + self.gap)));
+                    out property <length> cell: min(280px, (self.avail - (self.cols - 1) * self.gap) / self.cols);
+                    property <length> offset: self.pad + (self.avail - self.cols * self.cell - (self.cols - 1) * self.gap) / 2;
+                    out property <length> row-height: self.cell * (1 + Room.headroom) + Room.plank + Space.sm + Room.caption + Space.md;
+                    property <int> slots: root.playlists.length + 1;
+                    property <int> rows: Math.ceil(self.slots / self.cols);
+                    out property <length> grid-top: header.preferred-height;
 
-                    // Cabecera de la sección: su nombre en latín, y en español debajo.
-                    SectionTitle {
-                        padding-left: Space.xs;
-                        padding-top: Space.xs;
-                        latin: "Tabularium";
-                        spanish: "Tu colección · " + (root.playlists.length == 1 ? "1 lista" : root.playlists.length + " listas");
-                    }
+                    width: 100%;
+                    height: 100%;
+                    content-width: self.width;
+                    content-height: self.grid-top + self.rows * self.row-height + Space.md;
 
-                    if root.message != "": HorizontalLayout {
-                        padding-left: Space.xs;
-                        Text {
-                            text: root.message;
-                            wrap: word-wrap;
-                            color: root.message-is-error ? Palette.error : Palette.ok;
-                        }
-                    }
-
-                    if root.playlists.length == 0: VerticalLayout {
-                        vertical-stretch: 1;
-                        alignment: center;
+                    // En ventanas bajas, la cabecera se compacta para que quepa un estante entero.
+                    property <bool> compact: self.height < 520px;
+                    header := VerticalLayout {
+                        y: 0;
+                        width: shelf.width;
+                        height: self.preferred-height;
+                        padding: Space.lg;
+                        padding-top: shelf.compact ? Space.md : Space.lg;
+                        padding-bottom: 0;
                         spacing: Space.sm;
-                        HorizontalLayout {
-                            alignment: center;
-                            Icon {
-                                source: Icons.queue;
-                                size: 64px;
-                                color: Palette.subtle;
+
+                        // Cabecera de la sección: su nombre en latín, y en español debajo.
+                        SectionTitle {
+                            small: shelf.compact;
+                            padding-left: Space.xs;
+                            padding-top: shelf.compact ? 0 : Space.xs;
+                            latin: "Tabularium";
+                            spanish: "Tu estantería · " + (root.playlists.length == 1 ? "1 lista" : root.playlists.length + " listas");
+                        }
+                        if root.message != "": HorizontalLayout {
+                            padding-left: Space.xs;
+                            Text {
+                                text: root.message;
+                                wrap: word-wrap;
+                                color: root.message-is-error ? Palette.error : Palette.ok;
                             }
                         }
-                        Text {
-                            text: "Aún no tienes listas";
-                            font-size: Fonts.lg;
-                            font-weight: Fonts.bold;
-                            color: Palette.text;
-                            horizontal-alignment: center;
-                        }
-                        Text {
-                            text: "En YouTube Music abre una lista, pulsa Compartir → Copiar enlace y pégalo arriba.";
-                            wrap: word-wrap;
-                            color: Palette.muted;
-                            horizontal-alignment: center;
+                        if root.playlists.length == 0: HorizontalLayout {
+                            padding-left: Space.xs;
+                            Text {
+                                text: "Aún no tienes listas. En YouTube Music abre una, pulsa Compartir → Copiar enlace y pégalo arriba.";
+                                wrap: word-wrap;
+                                color: Palette.muted;
+                            }
                         }
                     }
-                    if root.playlists.length > 0: ListView {
-                        vertical-stretch: 1;
-                        for item in root.playlists: VerticalLayout {
-                            padding-bottom: Space.xxs;
-                            PlaylistRow {
-                                item: item;
-                                play => {
+
+                    // Los estantes, detrás de las fundas.
+                    for row in shelf.rows: Rectangle {
+                        x: Space.xs;
+                        y: shelf.grid-top + row * shelf.row-height + shelf.cell * (1 + Room.headroom);
+                        width: shelf.width - 2 * Space.xs;
+                        height: Room.plank;
+                        border-radius: 2px;
+                        background: @linear-gradient(180deg, Room.wood-light 0%, Room.wood 22%, Room.wood-dark 100%);
+                        drop-shadow-blur: 14px;
+                        drop-shadow-offset-y: 8px;
+                        drop-shadow-color: #000000b0;
+                    }
+
+                    for item[i] in root.playlists: Sleeve {
+                        x: shelf.offset + Math.mod(i, shelf.cols) * (shelf.cell + shelf.gap);
+                        y: shelf.grid-top + Math.floor(i / shelf.cols) * shelf.row-height;
+                        size: shelf.cell;
+                        item: item;
+                        selected: root.selected == i;
+                        officina: root.experimental;
+                        open => { root.open-room(item); }
+                        play => {
+                            keys.focus();
+                            root.play(item.id);
+                        }
+                        rename => { root.rename(item.id); }
+                        change-image => { root.change-image(item.id); }
+                        reset-image => { root.reset-image(item.id); }
+                        remove => { root.remove(item.id); }
+                    }
+                    AddSleeve {
+                        x: shelf.offset + Math.mod(root.playlists.length, shelf.cols) * (shelf.cell + shelf.gap);
+                        y: shelf.grid-top + Math.floor(root.playlists.length / shelf.cols) * shelf.row-height;
+                        size: shelf.cell;
+                        selected: root.selected == root.playlists.length;
+                        clicked => {
+                            root.selected = -1;
+                            url-field.focus();
+                        }
+                    }
+                }
+
+                // La sala de una lista, encima de la estantería. Por ahora: su funda sobre un
+                // estante, el disco (que sale al sonar) y cómo reproducirla.
+                if root.room-open: Rectangle {
+                    property <length> art: min(340px, self.height * 0.56, self.width * 0.34);
+                    property <length> text-width: min(360px, self.width - self.art * 1.45 - 3 * Space.xl);
+                    property <length> left: (self.width - self.art * 1.45 - Space.xl - self.text-width) / 2;
+                    property <length> top: (self.height - self.art) / 2 - Space.md;
+
+                    opacity: 0;
+                    init => { self.opacity = 1; }
+                    animate opacity { duration: 180ms; easing: ease-out; }
+                    background: @linear-gradient(180deg, Room.wall-top 0%, Room.wall-bottom 100%);
+
+                    // Que los clics no lleguen a la estantería de debajo.
+                    TouchArea {
+                        clicked => { keys.focus(); }
+                    }
+                    Rectangle {
+                        x: (parent.width - self.width) / 2;
+                        y: -self.height * 0.45;
+                        width: max(900px, parent.width);
+                        height: self.width * 0.7;
+                        background: @radial-gradient(circle, Room.lamp.with-alpha(0.2) 0%, Room.lamp.with-alpha(0.06) 40%, Room.lamp.with-alpha(0) 70%);
+                    }
+
+                    IconButton {
+                        x: Space.md;
+                        y: Space.md;
+                        icon: Icons.back;
+                        label: "Volver a la estantería";
+                        clicked => { root.room-open = false; }
+                    }
+
+                    Rectangle {
+                        x: Space.xs;
+                        y: parent.top + parent.art;
+                        width: parent.width - 2 * Space.xs;
+                        height: Room.plank;
+                        border-radius: 2px;
+                        background: @linear-gradient(180deg, Room.wood-light 0%, Room.wood 22%, Room.wood-dark 100%);
+                        drop-shadow-blur: 14px;
+                        drop-shadow-offset-y: 8px;
+                        drop-shadow-color: #000000b0;
+                    }
+                    Vinyl {
+                        officina: root.experimental;
+                        width: parent.art * 0.92;
+                        height: self.width;
+                        x: parent.left + (root.room.playing ? parent.art * 0.45 : parent.art * 0.06);
+                        y: parent.top + parent.art * 0.04;
+                        animate x { duration: 500ms; easing: ease-out; }
+                    }
+                    SleeveArt {
+                        x: parent.left;
+                        y: parent.top;
+                        width: parent.art;
+                        height: parent.art;
+                        item: root.room;
+                    }
+
+                    VerticalLayout {
+                        x: parent.left + parent.art * 1.45 + Space.xl;
+                        y: parent.top;
+                        width: parent.text-width;
+                        height: parent.art;
+                        alignment: center;
+                        spacing: Space.sm;
+                        Text {
+                            text: root.room.name;
+                            color: Palette.text;
+                            font-size: Fonts.xl;
+                            font-weight: Fonts.bold;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: root.room.playing ? "Sonando" + (root.room.subtitle != "" ? " · " + root.room.subtitle : "") : root.room.subtitle;
+                            color: Palette.muted;
+                            font-size: Fonts.base;
+                        }
+                        HorizontalLayout {
+                            padding-top: Space.sm;
+                            alignment: start;
+                            spacing: Space.xs;
+                            PillButton {
+                                text: root.room.playing ? "Detener la lista" : "Reproducir la lista";
+                                accent: true;
+                                clicked => {
                                     keys.focus();
-                                    root.play(item.id);
+                                    root.play(root.room.id);
                                 }
-                                rename => { root.rename(item.id); }
-                                change-image => { root.change-image(item.id); }
-                                reset-image => { root.reset-image(item.id); }
-                                remove => { root.remove(item.id); }
+                            }
+                            if root.room.playing: PillButton {
+                                text: "Ver cola";
+                                clicked => { root.open-queue(); }
                             }
                         }
                     }
