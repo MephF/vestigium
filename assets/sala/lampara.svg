@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="480" viewBox="0 0 160 480">
+  <!-- Lámpara de pie del salón. Generado por generar-sala.py -->
+  <defs>
+    <linearGradient id="pantalla" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#cdb184"/><stop offset=".7" stop-color="#f0d9a8"/><stop offset="1" stop-color="#ffe9bd"/>
+    </linearGradient>
+    <linearGradient id="laton" x1="0" x2="1">
+      <stop offset="0" stop-color="#7a5c30"/><stop offset=".45" stop-color="#d8b670"/><stop offset="1" stop-color="#6a4f28"/>
+    </linearGradient>
+    <radialGradient id="luz" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#ffd28a" stop-opacity=".45"/><stop offset="1" stop-color="#ffd28a" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <ellipse cx="80" cy="470" rx="58" ry="6" fill="#000" fill-opacity=".45"/>
+  <ellipse cx="80" cy="122" rx="74" ry="46" fill="url(#luz)"/>
+  <rect x="78" y="112" width="4" height="350" fill="url(#laton)"/>
+  <rect x="75" y="262" width="10" height="7" rx="2" fill="url(#laton)"/>
+  <ellipse cx="80" cy="463" rx="38" ry="8" fill="#4d3a1f"/>
+  <ellipse cx="80" cy="460" rx="36" ry="6" fill="url(#laton)"/>
+  <path d="M46 30L114 30L140 118L20 118Z" fill="url(#pantalla)"/>
+  <path d="M50 30L26 118" stroke="#8a6a3a" stroke-opacity=".12" stroke-width="1"/><path d="M56 30L37 118" stroke="#8a6a3a" stroke-opacity=".12" stroke-width="1"/><path d="M62 30L48 118" stroke="#8a6a3a" stroke-opacity=".12" stroke-width="1"/><path d="M68 30L59 118" stroke="#8a6a3a" stroke-opacity=".12" stroke-width="1"/><path d="M74 30L70 118" stroke="#8a6a3a" stroke-opacity=".12" stroke-width="1"/><path d="M80 30L81 118" stroke="#8a6a3a" stroke-opacity=".12" stroke-width="1"/><path d="M86 30L92 118" stroke="#8a6a3a" stroke-opacity=".12" stroke-width="1"/><path d="M92 30L103 118" stroke="#8a6a3a" stroke-opacity=".12" stroke-width="1"/><path d="M98 30L114 118" stroke="#8a6a3a" stroke-opacity=".12" stroke-width="1"/><path d="M104 30L125 118" stroke="#8a6a3a" stroke-opacity=".12" stroke-width="1"/><path d="M110 30L136 118" stroke="#8a6a3a" stroke-opacity=".12" stroke-width="1"/>
+  <ellipse cx="80" cy="30" rx="34" ry="3" fill="#8a6a3a"/>
+  <path d="M20 118L140 118" stroke="#fff3d6" stroke-width="2.5" stroke-linecap="round"/>
+</svg>
