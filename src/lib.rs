@@ -8,6 +8,7 @@ pub mod annales;
 pub mod arbitrium;
 pub mod caelum;
 pub mod custos;
+pub mod genus;
 pub mod imago;
 pub mod lustratio;
 pub mod medicus;
