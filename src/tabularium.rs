@@ -346,8 +346,35 @@ fn download_cover(urls: &[String], dest: &Path) -> bool {
     let tmp = dest.with_extension("part");
     for url in urls {
         if download(url, &tmp) && std::fs::metadata(&tmp).is_ok_and(|m| m.len() > 0) {
+            ensure_jpeg(&tmp);
             return std::fs::rename(&tmp, dest).is_ok();
         }
+    }
+    let _ = std::fs::remove_file(&tmp);
+    false
+}
+
+/// YouTube a veces da la portada en PNG aunque la URL diga .jpg, y la ventana (Slint) y KDE se
+/// fían de la extensión: no la mostraban. Se deja siempre en JPEG de verdad. Las que ya lo son
+/// no se tocan (solo se leen 3 bytes). `false` si no es una imagen que se pueda leer.
+pub fn ensure_jpeg(path: &Path) -> bool {
+    use std::io::{Read, Write};
+    let mut magic = [0u8; 3];
+    let Ok(mut file) = std::fs::File::open(path) else { return false };
+    if file.read_exact(&mut magic).is_ok() && magic == [0xFF, 0xD8, 0xFF] {
+        return true;
+    }
+    let decoded =
+        image::ImageReader::open(path).ok().and_then(|r| r.with_guessed_format().ok()).and_then(|r| r.decode().ok());
+    let Some(img) = decoded else { return false };
+    let tmp = path.with_extension("jpeg.part");
+    let written = std::fs::File::create(&tmp).is_ok_and(|f| {
+        let mut out = std::io::BufWriter::new(f);
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90).encode_image(&img.to_rgb8()).is_ok()
+            && out.flush().is_ok()
+    });
+    if written && std::fs::rename(&tmp, path).is_ok() {
+        return true;
     }
     let _ = std::fs::remove_file(&tmp);
     false
@@ -452,6 +479,25 @@ pub fn remove(id: &str) -> Result<Playlist, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn portada_png_con_nombre_jpg() {
+        let dir = std::env::temp_dir().join(format!("vestigium-portada-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("lista.jpg");
+        image::RgbImage::from_pixel(8, 8, image::Rgb([200, 40, 40]))
+            .save_with_format(&path, image::ImageFormat::Png)
+            .unwrap();
+        assert!(super::ensure_jpeg(&path), "se convierte");
+        let bytes = std::fs::read(&path).unwrap();
+        assert_eq!(&bytes[..3], &[0xFF, 0xD8, 0xFF], "ahora es JPEG de verdad");
+        let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+        assert!(super::ensure_jpeg(&path), "una JPEG se deja como está");
+        assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), modified);
+        std::fs::write(&path, b"no es una imagen").unwrap();
+        assert!(!super::ensure_jpeg(&path), "lo que no es imagen no se toca");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn pasa_las_carpetas_de_ytm_lite_a_vestigium() {
         let base = std::env::temp_dir().join(format!("vestigium-migra-{}", std::process::id()));

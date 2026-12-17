@@ -137,6 +137,10 @@ fn to_item(p: &Playlist, playing_id: &str) -> PlaylistItem {
         Some(Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(img.as_raw(), w, h)))
     };
     let cover = p.cover().and_then(|path| {
+        // Las que YouTube dio en PNG con nombre .jpg (de antes de que se convirtieran al bajarlas).
+        if p.icon.is_none() {
+            tabularium::ensure_jpeg(&path);
+        }
         let reloaded = p.icon.is_none() && RELOADED.with_borrow(|r| r.contains(&p.id));
         if reloaded { fresh(&path) } else { Image::load_from_path(&path).ok() }
     });
