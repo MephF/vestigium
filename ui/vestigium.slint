@@ -17,6 +17,8 @@ export struct PlaylistItem {
 
 export struct QueueItem {
     title: string,
+    artist: string,
+    duration: string,
     current: bool,
 }
 
@@ -603,10 +605,13 @@ component Chip inherits Rectangle {
 component QueueRow inherits Rectangle {
     in property <int> number;
     in property <string> title;
+    in property <string> artist;
+    in property <string> duration;
     in property <bool> current;
     callback clicked;
 
-    height: 48px;
+    // Si cambia, cambia también QUEUE_ROW en facies.rs (lleva la vista a la que suena).
+    height: 56px;
     border-radius: Radius.md;
     background: touch.has-hover ? Palette.hover : transparent;
     accessible-role: button;
@@ -635,14 +640,29 @@ component QueueRow inherits Rectangle {
                 vertical-alignment: center;
             }
         }
-        Text {
-            text: root.title;
-            color: root.current ? Palette.accent : Palette.text;
-            font-size: Fonts.base;
-            font-weight: root.current ? Fonts.semibold : Fonts.regular;
-            overflow: elide;
-            vertical-alignment: center;
+        VerticalLayout {
+            alignment: center;
             horizontal-stretch: 1;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                color: root.current ? Palette.accent : Palette.text;
+                font-size: Fonts.base;
+                font-weight: root.current ? Fonts.semibold : Fonts.regular;
+                overflow: elide;
+            }
+            if root.artist != "": Text {
+                text: root.artist;
+                color: Palette.muted;
+                font-size: Fonts.sm;
+                overflow: elide;
+            }
+        }
+        Text {
+            text: root.duration;
+            color: Palette.muted;
+            font-size: Fonts.sm;
+            vertical-alignment: center;
         }
     }
 
@@ -1384,6 +1404,8 @@ export component Vestigium inherits Window {
                     for item[i] in root.queue: QueueRow {
                         number: i + 1;
                         title: item.title;
+                        artist: item.artist;
+                        duration: item.duration;
                         current: item.current;
                         clicked => { root.jump(i); }
                     }

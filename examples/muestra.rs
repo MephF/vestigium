@@ -64,6 +64,9 @@ fn main() {
             ui.set_now_has_cover(true);
         }
         ui.set_now_volume(70.0);
+        ui.set_now_artist("NPR Music".into());
+        ui.set_now_position(191.0);
+        ui.set_now_duration(1397.0);
     }
 
     if mode == "cola" {
@@ -79,8 +82,16 @@ fn main() {
             "H.E.R.: NPR Music Tiny Desk Concert",
             "Megan Thee Stallion: Tiny Desk (Home) Concert",
         ];
-        let items: Vec<QueueItem> =
-            titles.iter().enumerate().map(|(i, t)| QueueItem { title: (*t).into(), current: i == 1 }).collect();
+        let items: Vec<QueueItem> = titles
+            .iter()
+            .enumerate()
+            .map(|(i, t)| QueueItem {
+                title: (*t).into(),
+                artist: "NPR Music".into(),
+                duration: format!("{}:{:02}", 12 + i * 3 % 11, i * 17 % 60).into(),
+                current: i == 1,
+            })
+            .collect();
         ui.set_queue(ModelRc::new(VecModel::from(items)));
         ui.set_queue_open(true);
     }

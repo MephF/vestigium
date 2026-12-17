@@ -282,8 +282,8 @@ fn store_changed() -> bool {
     STORE_MTIME.with(|seen| seen.replace(mtime) != mtime)
 }
 
-/// Altura de una fila de la cola (`QueueRow` en app.slint).
-const QUEUE_ROW: f32 = 40.0;
+/// Altura de una fila de la cola (`QueueRow` en ui/vestigium.slint).
+const QUEUE_ROW: f32 = 56.0;
 
 fn apply(ui: &Vestigium, now: Option<NowPlaying>) {
     ui.set_now_active(now.is_some());
@@ -319,8 +319,19 @@ fn apply(ui: &Vestigium, now: Option<NowPlaying>) {
                     {
                         ui.set_queue_scroll(-(current.saturating_sub(2) as f32 * QUEUE_ROW));
                     }
-                    let items: Vec<QueueItem> =
-                        q.iter().map(|e| QueueItem { title: e.title.as_str().into(), current: e.current }).collect();
+                    let items: Vec<QueueItem> = q
+                        .iter()
+                        .map(|e| QueueItem {
+                            title: e.title.as_str().into(),
+                            artist: e.artist.as_str().into(),
+                            duration: if e.duration > 0 {
+                                tabularium::format_duration(e.duration).into()
+                            } else {
+                                SharedString::new()
+                            },
+                            current: e.current,
+                        })
+                        .collect();
                     ui.set_queue(ModelRc::new(VecModel::from(items)));
                     shown.queue = Some(q);
                 }
@@ -670,9 +681,9 @@ mod tests {
         ui.set_now_position(50.0);
         ui.set_now_duration(200.0);
         ui.set_queue(ModelRc::new(VecModel::from(vec![
-            QueueItem { title: "Primera".into(), current: false },
-            QueueItem { title: "Segunda".into(), current: true },
-            QueueItem { title: "Tercera".into(), current: false },
+            QueueItem { title: "Primera".into(), current: false, ..Default::default() },
+            QueueItem { title: "Segunda".into(), current: true, ..Default::default() },
+            QueueItem { title: "Tercera".into(), current: false, ..Default::default() },
         ])));
 
         macro_rules! record {
