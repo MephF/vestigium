@@ -115,26 +115,66 @@ impl From<ResolveError> for String {
     }
 }
 
-fn is_unavailable(stderr: &str) -> bool {
-    // Ojo: «Requested format is not available» NO cuenta: es un problema del cliente y se
-    // reintenta con el siguiente.
+/// Por qué YouTube no dará nunca esta canción (sin cuenta): `None` si el error es pasajero o
+/// del cliente. Ojo: «Requested format is not available» NO cuenta: se reintenta con otro
+/// cliente; ni «confirm you're not a bot», que pasa al rato.
+fn unavailable_reason(stderr: &str) -> Option<&'static str> {
     let stderr = stderr.to_lowercase();
-    [
-        "video is unavailable",
-        "video unavailable",
-        "private video",
-        "has been removed",
-        "video is not available",
-        "members-only",
-        "not available in your country",
-    ]
-    .iter()
-    .any(|k| stderr.contains(k))
+    let reasons = [
+        ("music premium", "solo con YouTube Music Premium"),
+        ("members-only", "solo para miembros del canal"),
+        ("confirm your age", "YouTube pide confirmar la edad"),
+        ("private video", "es un video privado"),
+        ("not available in your country", "no está disponible en tu país"),
+        ("has been removed", "ya no está en YouTube"),
+        ("video is unavailable", "ya no está en YouTube"),
+        ("video unavailable", "ya no está en YouTube"),
+        ("video is not available", "ya no está en YouTube"),
+    ];
+    reasons.iter().find(|(key, _)| stderr.contains(key)).map(|(_, reason)| *reason)
+}
+
+/// Canciones que YouTube no da (Premium, edad, borradas): se recuerdan para no volver a
+/// pedirlas (cada intento son ~3 s y tres yt-dlp) y para que la sala las muestre apagadas.
+fn unavailable_file() -> std::path::PathBuf {
+    crate::tabularium::cache_dir().join("no-disponibles.json")
+}
+
+/// ID de video → por qué no se puede escuchar.
+pub fn unavailable_songs() -> HashMap<String, String> {
+    std::fs::read(unavailable_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn remember_unavailable(id: &str, reason: &str) {
+    static LOCK: Mutex<()> = Mutex::new(());
+    let _guard = LOCK.lock().unwrap();
+    let mut songs = unavailable_songs();
+    if songs.insert(id.to_owned(), reason.to_owned()).as_deref() == Some(reason) {
+        return;
+    }
+    let path = unavailable_file();
+    let tmp = path.with_extension("part");
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if serde_json::to_vec(&songs).is_ok_and(|bytes| std::fs::write(&tmp, bytes).is_ok()) {
+        let _ = std::fs::rename(&tmp, &path);
+    }
+}
+
+/// Si ya se sabe que YouTube no da esta canción, el error, sin preguntar otra vez.
+fn known_unavailable(url: &str) -> Result<(), ResolveError> {
+    let id = crate::tabularium::video_id(url);
+    match id.and_then(|id| unavailable_songs().remove(&id)) {
+        Some(reason) => Err(ResolveError { unavailable: true, message: format!("no se puede escuchar: {reason}") }),
+        None => Ok(()),
+    }
 }
 
 /// Pregunta a yt-dlp la URL directa de audio de un video (~2 s) y comprueba que YouTube la
 /// sirva entera; si no, pide otra.
 pub async fn resolve(url: &str) -> Result<Stream, ResolveError> {
+    known_unavailable(url)?;
     let mut last = None;
     for (i, client) in ATTEMPTS.iter().enumerate() {
         let last_attempt = i + 1 == ATTEMPTS.len();
@@ -177,6 +217,7 @@ pub async fn resolve_now(url: &str) -> Result<Stream, ResolveError> {
             _ => Ok(stream),
         }
     }
+    known_unavailable(url)?;
     let mut racing = tokio::task::JoinSet::new();
     for _ in 0..2 {
         racing.spawn(checked(url.to_owned()));
@@ -242,8 +283,12 @@ pub async fn resolve_with(url: &str, client: Option<&str>) -> Result<Stream, Res
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr);
         let line = stderr.lines().rfind(|l| l.contains("ERROR")).unwrap_or("error desconocido");
+        let reason = unavailable_reason(&stderr);
+        if let (Some(reason), Some(id)) = (reason, crate::tabularium::video_id(url)) {
+            remember_unavailable(&id, reason);
+        }
         return Err(ResolveError {
-            unavailable: is_unavailable(&stderr),
+            unavailable: reason.is_some(),
             message: format!("yt-dlp ({}): {line}", client.unwrap_or("por defecto")),
         });
     }
@@ -340,9 +385,12 @@ impl Prefetcher {
     /// en vez de dejar que mpv llame a yt-dlp (más lento y con la espera del anuncio).
     pub async fn jump(&self, mpv: &Mpv, iface: &InterfaceRef<Player>, index: i64) -> Result<(), String> {
         let target = self.prepare(mpv, iface, index).await?;
-        // La cola pudo moverse mientras se resolvía: se busca la entrada otra vez.
-        let index = find_entry(&mpv.get("playlist").await?, &target).map_or(index, |(i, _)| i as i64);
-        mpv.command(json!(["playlist-play-index", index])).await.map(drop)
+        // La cola pudo moverse mientras se resolvía: se busca la entrada otra vez. Si ya no está,
+        // YouTube no la da y se quitó: no se pone la que quedó en su sitio, que no es la elegida.
+        match find_entry(&mpv.get("playlist").await?, &target) {
+            Some((index, _)) => mpv.command(json!(["playlist-play-index", index])).await.map(drop),
+            None => Err(format!("la canción {} no se puede escuchar", index + 1)),
+        }
     }
 
     /// Deja resuelta la entrada `index` sin ponerla (la ventana lo pide al pasar el ratón por un
@@ -563,11 +611,28 @@ mod tests {
 
     #[test]
     fn distingue_videos_no_disponibles() {
-        assert!(is_unavailable("ERROR: [youtube] fakeVideo01: This video is unavailable"));
-        assert!(is_unavailable("ERROR: [youtube] abc: Private video. Sign in if you've been granted access"));
-        assert!(is_unavailable("ERROR: [youtube] abc: Video unavailable. This video has been removed by the uploader"));
-        assert!(!is_unavailable("ERROR: [youtube] abc: Requested format is not available. Use --list-formats"));
-        assert!(!is_unavailable("ERROR: [youtube] abc: Unable to download API page: HTTP Error 503"));
+        let reason = unavailable_reason;
+        assert_eq!(reason("ERROR: [youtube] fakeVideo01: This video is unavailable"), Some("ya no está en YouTube"));
+        assert_eq!(
+            reason("ERROR: [youtube] abc: Private video. Sign in if you've been granted access"),
+            Some("es un video privado")
+        );
+        assert!(
+            reason("ERROR: [youtube] abc: Video unavailable. This video has been removed by the uploader").is_some()
+        );
+        // Los de la lista del usuario: no se pueden escuchar sin cuenta.
+        assert_eq!(
+            reason("ERROR: [youtube] EUOrqba5Owk: This video is only available to Music Premium members"),
+            Some("solo con YouTube Music Premium")
+        );
+        assert_eq!(
+            reason("ERROR: [youtube] v4BGCGmPyh0: Sign in to confirm your age. This video may be inappropriate"),
+            Some("YouTube pide confirmar la edad")
+        );
+        // Pasajeros o del cliente: se reintenta.
+        assert_eq!(reason("ERROR: [youtube] abc: Requested format is not available. Use --list-formats"), None);
+        assert_eq!(reason("ERROR: [youtube] abc: Unable to download API page: HTTP Error 503"), None);
+        assert_eq!(reason("ERROR: [youtube] ZM_Gamwxvtc: Sign in to confirm you’re not a bot."), None);
     }
 
     #[test]

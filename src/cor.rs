@@ -516,7 +516,12 @@ fn build_queue(opts: &Opts) -> Option<Queue> {
     if saved.entries.is_empty() {
         return None;
     }
-    let mut ids = saved.entries;
+    // Las que YouTube no da (Premium, edad, borradas) ni se intentan: serían silencios.
+    let unavailable = praecursor::unavailable_songs();
+    let mut ids: Vec<String> = saved.entries.into_iter().filter(|id| !unavailable.contains_key(id)).collect();
+    if ids.is_empty() {
+        return None;
+    }
     let mut first = None;
     if opts.shuffle {
         praeludium::shuffle(&mut ids);
