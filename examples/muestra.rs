@@ -1,7 +1,7 @@
 //! Muestra de la ventana con datos de prueba, para revisar el diseño sin el motor ni sonido.
 //! No se instala: solo sirve para hacer capturas mientras se trabaja en la interfaz.
 //!
-//!     cargo run --example muestra [vacia|cola|desinstalar|acerca|officina] [ANCHOxALTO]
+//!     cargo run --example muestra [vacia|cola|desinstalar|acerca|officina|completa] [ANCHOxALTO]
 //!
 //! Las portadas salen de la caché de Vestigium, si las hay.
 
@@ -24,6 +24,9 @@ fn main() {
         ui.window().set_size(slint::LogicalSize::new(w, h));
     }
 
+    if mode == "completa" {
+        ui.window().set_fullscreen(true);
+    }
     if mode == "officina" {
         ui.set_app_name("Vestigium Officina".into());
         ui.set_motto("Versión experimental".into());
