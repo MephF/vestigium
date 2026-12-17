@@ -31,7 +31,7 @@ pendiente (qué es y cómo se verifica) está en la [hoja de ruta](docs/ROADMAP.
 - 🔧 1.4 Un solo juego de iconos con licencia libre
 
 ### Fase 2: lo que le falta a la barra
-- ⬜ 2.1 La barra espaciadora pausa y reanuda (hoy no hace nada en la ventana)
+- 🔧 2.1 La barra espaciadora pausa y reanuda
 - ⬜ 2.2 Guardar artista y duración de cada canción
 - ⬜ 2.3 Avanzar a un momento de la canción (`vestigium seek`)
 - ⬜ 2.4 Barra de progreso con tiempos en la barra inferior; un clic o arrastrar avanza
@@ -96,6 +96,7 @@ pendiente (qué es y cómo se verifica) está en la [hoja de ruta](docs/ROADMAP.
 - 🔧 **«Acerca de»**, en el menú ⋮, con la versión y la cita de la *Eneida* de la que sale el nombre: «Agnosco veteris vestigia flammae».
 - 🔧 **Iconos** de un solo juego, Material Symbols Rounded, con licencia libre.
 - 🔧 Los colores, letras y tamaños de la interfaz, definidos en un solo sitio.
+- 🔧 **La barra espaciadora pausa y reanuda** en la ventana. Mientras escribes un enlace, escribe un espacio; Enter, Esc o un clic fuera sacan el cursor del campo.
 - 🔧 Al arrancar borra el lanzador y el icono que dejó ytm-lite si se instaló a mano.
 - 🔧 Este historial de cambios.
 

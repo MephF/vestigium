@@ -176,7 +176,7 @@ vestigium add <url> [--name <texto>] | list | remove <id>
 
 Pensada para PC, al estilo de Spotify: se abre a 1200×760 y no baja de 960×600. **F11** pone y
 quita la pantalla completa (también el botón ⛶ de arriba a la derecha) y **Esc** cierra lo que
-esté abierto encima. Cada sección lleva su nombre en latín y en español debajo: *Tabularium*
+esté abierto encima y la **barra espaciadora** pausa y reanuda. Cada sección lleva su nombre en latín y en español debajo: *Tabularium*
 (tu colección), *Ordo* (la cola) y *Somnus* (el temporizador).
 
 - **Arriba**: el campo para pegar el enlace de una lista (clic derecho para pegar).
