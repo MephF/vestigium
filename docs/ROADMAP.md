@@ -9,15 +9,13 @@ Officina.
 La app es la habitación donde guardas tus discos, y debe sentirse acogedora y un poco
 experimental, no una lista más.
 
-- **El inicio es una estantería.** Cada playlist es una funda cuadrada que se puede elegir; la
-  que suena tiene el disco asomando.
+- **El inicio es el salón de la casa.** La estantería es un mueble donde cada playlist es una
+  funda cuadrada que se puede elegir; la que suena tiene el disco asomando.
 - **Cada playlist es una sala de vinilos:** al abrirla entras en un cuarto cálido (madera, luz
-  de lámpara, discos por todas partes) con un tocadiscos. Los discos de la sala representan la
-  lista, no cada canción una por una.
-- **Elegir una canción es un pequeño ritual.** De un sitio al azar de la sala sale una funda, el
-  disco sale de ella, se posa en el tocadiscos, baja la aguja y empieza a sonar, con sus
-  sonidos. La canción se carga mientras tanto, así que la espera de YouTube queda escondida en
-  la animación.
+  de lámpara, una planta) con un mueble lleno de discos, uno por canción. En el centro, la
+  funda de la canción que suena con su disco girando, y al lado su ficha.
+- **Cambiar de canción es un pequeño ritual.** El disco vuelve a su funda, de un sitio al azar
+  del mueble sale otra, viaja al centro y baja la aguja, con sus sonidos.
 - **La lista de canciones no tapa la sala:** es un panel desplegable con buscador que aparece
   encima, por un lado. Se cierra al elegir y una chincheta lo deja abierto.
 - **«Ahora suena»:** en el centro, medio vinilo asomando por debajo de su funda cuadrada, como
@@ -87,16 +85,22 @@ experimental, no una lista más.
 | 3.3 | ~~Cada funda tiene su ▶ (reproduce sin entrar) y su menú ⋯ (nombre, imagen, eliminar). Al final de la estantería, un hueco con «+» para añadir una lista~~ | hecho en `dev` (2026-12-17): tests de clics de ▶, ⋯ y «+» |
 | 3.4 | ~~Un clic en una funda abre su sala de vinilos, con una transición corta; Esc o la flecha de volver regresan a la estantería~~ | hecho en `dev` (2026-12-17): tests de clics (abrir, reproducir, Esc, flecha, Enter); la sala sigue a su lista |
 
+| 3.5 | ~~**El inicio es el salón de la casa:** la pared, el zócalo y el suelo de la sala; la estantería es un mueble de madera; si sobra ancho, una ventana de noche y un rincón con lámpara de pie y sillón. Las fundas se ajustan al alto para que quepa un estante entero~~ | hecho en `dev` (2026-12-17): capturas a 960×600, 1200×760 y 1700×950; CPU en reposo 0 |
+
 ## Fase 4 — La sala de vinilos
+
+El diseño cambió al hacerla: en vez de un tocadiscos, el centro es la funda de la canción que
+suena con el disco asomando y girando, y cada disco del mueble es una canción.
 
 | Paso | Qué | Cómo se verifica |
 |---|---|---|
-| 4.1 | **Una sala acogedora:** estantes y cajones de madera, luz cálida de lámpara, una alfombra, alguna planta y el tocadiscos. Ilustrada en SVG (propia o CC0), nítida a cualquier tamaño. En reposo no se mueve nada | capturas a 960×600 y 1440p; CPU en reposo ~0; RAM |
-| 4.2 | **Los discos de la sala:** un número fijo de fundas (unas 40–60) repartidas por estantes y cajones, tenga la lista 12 canciones o 3301. Representan la lista, no cada canción. Usan portadas que ya estén en caché o colores generados | RAM igual con 12 y con 3301 canciones |
+| 4.1 | ~~**Una sala acogedora:** papel pintado, zócalo y suelo de madera, luz cálida de lámpara, una planta y un mueble de cubos con los discos. En el centro, la funda con la portada de la canción que suena (en alta resolución, recortada de la miniatura) y el disco girando a 33⅓ rpm. Ilustrada en SVG propio, generado por `assets/generar-sala.py`~~ | hecho en `dev` (2026-12-17): capturas a 960×600, 1200×760 y 1700×950; el disco girando gasta 2–3 % de un núcleo (era el 68 % con el disco en SVG); RAM 39 MB |
+| 4.2 | ~~**Los discos de la sala:** uno por canción, hasta 160, con un color estable para cada una: en la lista que suena, lo que viene y luego lo que ya sonó; en otra, sus canciones en orden. Un clic pone esa canción, y si la lista no sonaba empieza por ella (`play --start`)~~ | hecho en `dev` (2026-12-17): prueba contra un motor real (39 discos, en orden); test de clics de un lomo |
 | 4.3 | **Panel desplegable con las canciones** de la lista (#, título, artista y duración) y su buscador. Aparece encima de la sala, por un lado; se cierra al elegir una canción, y una chincheta lo deja abierto | tests de clics: elegir lo cierra, con la chincheta no; filtrar 3301 canciones |
-| 4.4 | **El ritual al elegir una canción** (~2,5 s): de un sitio al azar sale una funda, el disco sale de ella, se posa en el plato, baja la aguja y empieza a sonar. La canción se carga mientras tanto, así que la animación esconde la espera de YouTube. Un clic la salta y se puede desactivar | grabación de pantalla; la música arranca justo al bajar la aguja; CPU solo mientras dura |
-| 4.5 | **Efectos de sonido:** la funda al deslizarse, el disco sobre el plato, la aguja y un crujido suave. Con licencia libre (CC0), incluidos en el paquete, con su propio volumen y la opción de quitarlos. No se mezclan con la música en mpv | escucharlos; sus licencias en `ui/licencias/` |
+| 4.4 | ~~**El ritual al cambiar de canción** (~1,5 s): el disco vuelve a su funda, de un sitio al azar del mueble sale otra, viaja al centro y baja la aguja. Se puede desactivar~~ | hecho en `dev` (2026-12-17): capturas de cada paso; test con los tres sonidos en orden |
+| 4.5 | ~~**Efectos de sonido:** la funda al deslizarse, el disco que se guarda y la aguja con su crujido. Sintetizados por `generar-sala.py` (sin grabaciones de terceros), suenan con `pw-play` al volumen de la música, fuera de mpv, y se quitan con «Animaciones y sonidos»~~ | hecho en `dev` (2026-12-17): `pw-play` en Arch con PipeWire; test de la opción |
 | 4.6 | Prueba de resistencia de la sala: una hora entrando, saliendo y eligiendo canciones | RAM y CPU estables |
+| 4.7 | ~~**La ficha de la canción**, al lado del disco: título, artistas, álbum, fecha de salida (o de subida), duración, reproducciones y su lugar en la lista. Sale de lo que yt-dlp ya descarga, guardado por canción (módulo *titulus*)~~ | hecho en `dev` (2026-12-17): prueba contra un motor real; tests de fechas y cifras |
 
 ## Fase 5 — «Ahora suena» (*Spira*)
 

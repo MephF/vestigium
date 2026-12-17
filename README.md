@@ -157,6 +157,7 @@ GPU, lo que ahorra decenas de MB.
 ```sh
 vestigium toggle <url> [--name <texto>] [--icon <ruta>] [--desktop <id>] [--no-shuffle] [-- <args de mpv>]
 vestigium play <url> ...   # reproduce, reemplazando lo que suene
+vestigium play <url> --start <id>  # empieza la lista por esa canción (id de YouTube)
 vestigium stop | pause | next | prev | status
 vestigium queue | jump <n>  # muestra la cola (con artista y duración) / salta a la canción n
 vestigium seek <momento>    # va a ese momento: 1:30, 90, +10 o -10 (status muestra el tiempo)
@@ -182,12 +183,18 @@ en latín y en español debajo: *Tabularium* (tu estantería), *Ordo* (la cola) 
 temporizador).
 
 - **Arriba**: el campo para pegar el enlace de una lista (clic derecho para pegar).
-- **Tabularium, la estantería**: cada lista es una funda de pie sobre un estante de madera; la
+- **Tabularium, la estantería**: el inicio es el salón de la casa, y tus listas están en un
+  mueble de madera; si la ventana es ancha, a los lados hay una ventana de noche y un rincón
+  con lámpara y sillón. Cada lista es una funda de pie sobre un estante; la
   que suena tiene el disco asomando. Al pasar el ratón aparece ▶, que reproduce o detiene sin
   entrar; su menú ⋯ cambia el nombre o la imagen, o la elimina. El hueco «+» del final lleva
   al campo del enlace. Con el teclado, las **flechas** eligen una funda y **Enter** la abre.
-- **La sala de una lista**: un clic en su funda la abre, con «Reproducir la lista» (o
-  «Detener») y «Ver cola». La flecha de arriba o **Esc** vuelven a la estantería.
+- **La sala de una lista**: un clic en su funda la abre. En el centro, la funda con la
+  portada de la canción que suena y su disco girando; al lado, su ficha (título, artistas,
+  álbum, fecha de salida, duración y reproducciones), con «Detener la lista» o «Reproducir la
+  lista» y «Ver cola». En el mueble, un disco por canción: un clic la pone. Al cambiar de
+  canción, el disco vuelve a su funda y sale otra del mueble, con sus sonidos. La flecha de
+  arriba o **Esc** vuelven a la estantería.
 - **Barra inferior**: a la izquierda, portada, título y artista; en el centro, detener,
   anterior, pausa, siguiente y el temporizador, y debajo la **barra de progreso** (un clic o
   arrastrar avanza); a la derecha, la cola, el volumen (suena al momento mientras lo
@@ -195,8 +202,8 @@ temporizador).
   el título o el botón de la cola abre la **cola**, con artista y duración de cada canción y un
   buscador: un clic en una canción salta a ella (si aún no estaba precargada tarda 2–4 s, lo
   que se tarda en pedírsela a YouTube).
-- **Opciones de la barra** (⋮) y la luna: «Igualar volumen» y temporizador (15, 30, 60 o
-  90 min); la barra indica cuánto falta para que se apague. El temporizador lo lleva el
+- **Opciones de la barra** (⋮) y la luna: «Igualar volumen», «Animaciones y sonidos» y
+  temporizador (15, 30, 60 o 90 min); la barra indica cuánto falta para que se apague. El temporizador lo lleva el
   motor, así que funciona con la ventana cerrada.
 - **Menú ⋮ de arriba**: borrar caché, desinstalar, borrar todos tus datos y «Acerca de», con
   la versión y la cita de Virgilio de la que sale el nombre.

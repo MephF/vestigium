@@ -38,6 +38,7 @@ optdepends=(
   'ffmpeg: recortar las imágenes personalizadas de las listas'
   'kdialog: diálogos de la ventana (renombrar, elegir imagen, eliminar)'
   'libnotify: notificaciones al reproducir y detener'
+  'pipewire-audio: sonidos de la sala de vinilos (pw-play)'
 )
 # Se clona la copia local (lo que tenga commit aquí), no GitHub: así compila también la CI.
 source=("$pkgname::git+file://$(git -C "$startdir" rev-parse --show-toplevel)")

@@ -41,15 +41,17 @@ pendiente (qué es y cómo se verifica) está en la [hoja de ruta](docs/ROADMAP.
 - 🔧 3.1 Tus listas como fundas cuadradas en estantes de madera, en vez de una lista vertical
 - 🔧 3.2 La que suena tiene el disco asomando de su funda
 - 🔧 3.3 ▶ y menú ⋯ en cada funda, y un hueco con «+» para añadir una lista
-- 🔧 3.4 Un clic en una funda abre su sala de vinilos; Esc vuelve a la estantería (por ahora la sala muestra la funda, el disco y cómo reproducirla; la Fase 4 la llena)
+- 🔧 3.4 Un clic en una funda abre su sala de vinilos; Esc vuelve a la estantería
+- 🔧 3.5 El inicio es el salón de la casa: la estantería es un mueble de madera, y si sobra ancho hay una ventana de noche, una lámpara de pie y un sillón
 
 ### Fase 4: la sala de vinilos
-- ⬜ 4.1 Una sala acogedora: madera, luz cálida, discos por todas partes y un tocadiscos
-- ⬜ 4.2 Los discos de la sala representan la lista (un número fijo, tenga las canciones que tenga)
+- 🔧 4.1 Una sala acogedora: papel pintado, zócalo y suelo de madera, luz cálida, una planta y en el centro la funda de la canción que suena con su disco girando
+- 🔧 4.2 Cada disco del mueble de la sala es una canción de la lista (hasta 160): lo que viene y lo que ya sonó
 - ⬜ 4.3 Panel desplegable con las canciones y un buscador, encima de la sala: se cierra al elegir y una chincheta lo deja abierto
-- ⬜ 4.4 Al elegir una canción, un disco sale de un sitio al azar, sale de su funda, va al tocadiscos y baja la aguja; la canción se carga mientras tanto
-- ⬜ 4.5 Efectos de sonido de la funda, el disco, la aguja y el crujido, con su volumen y la opción de quitarlos
+- 🔧 4.4 Al cambiar de canción, el disco vuelve a su funda, sale otra de un sitio al azar del mueble, viaja al centro y baja la aguja
+- 🔧 4.5 Sonidos propios de la funda, el disco que se guarda y la aguja, al volumen de la música, y la opción de quitarlos con las animaciones
 - ⬜ 4.6 Prueba de resistencia de una hora en la sala
+- 🔧 4.7 La ficha de la canción junto al disco: título, artistas, álbum, fecha de salida, duración y reproducciones
 
 ### Fase 5: «Ahora suena»
 - ⬜ 5.1 Portada en alta resolución
@@ -100,7 +102,11 @@ pendiente (qué es y cómo se verifica) está en la [hoja de ruta](docs/ROADMAP.
 - 🔧 **Artista y duración de cada canción**, guardados con la lista. `vestigium queue` los muestra.
 - 🔧 **`vestigium seek`** va a un momento de la canción (`1:30`, `90`, `+10`, `-10`), y `vestigium status` muestra por dónde va.
 - 🔧 **El inicio es una estantería de vinilos**: cada lista es una funda sobre un estante de madera, la que suena con el disco asomando; ▶ al pasar el ratón, ⋯ con sus opciones y un hueco «+» para añadir. Se navega con las flechas y Enter.
-- 🔧 **Cada lista abre su sala**: su funda, el disco que sale al sonar, «Reproducir la lista» y «Ver cola»; Esc o la flecha vuelven.
+- 🔧 **El inicio es el salón de la casa.** La estantería es un mueble de madera con cornisa, fondo de tablas y zócalo, y «Tabularium» queda en la pared. Si sobra ancho, a un lado hay una ventana de noche con un poto en el alféizar y al otro una lámpara de pie encendida junto a un sillón. Las fundas se ajustan al alto de la ventana para que siempre quepa un estante entero.
+- 🔧 **Cada lista abre su sala de vinilos.** En el centro, la funda con la portada de la canción que suena (no la de la lista) y el disco asomando y girando a 33⅓ rpm; al lado, su ficha: título, artistas, álbum, fecha de salida, duración y reproducciones. En el mueble de la izquierda, un disco por canción: un clic la pone, y si la lista no sonaba empieza por ella.
+- 🔧 **El cambio de canción es un pequeño ritual**: el disco vuelve a su funda, sale otra del mueble, viaja al centro y baja la aguja, con sus sonidos. «Animaciones y sonidos», en las opciones de la barra, lo quita.
+- 🔧 **`vestigium play --start <id>`** empieza la lista por esa canción.
+- 🔧 El disco que gira gasta un 2–3 % de un núcleo, y en el salón, en reposo, nada.
 - 🔧 **El volumen suena al momento** mientras arrastras el deslizador, no al soltarlo.
 - 🔧 **Barra de progreso** bajo los controles, con el tiempo que lleva y el total; un clic o arrastrar avanza. Debajo del título va el artista.
 - 🔧 **La cola muestra el artista y la duración** de cada canción, y tiene un **buscador** por título o artista que no distingue tildes ni mayúsculas.
