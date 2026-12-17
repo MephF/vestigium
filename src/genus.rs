@@ -72,6 +72,11 @@ pub fn clean_title(title: &str) -> String {
         "mv",
         "clip",
         "oficial",
+        // Colaboraciones y procedencia: «(feat. Ray Dalton)», «(From “Invincible”)».
+        "feat",
+        "ft.",
+        "from ",
+        "prod.",
     ];
     let mut out = String::new();
     let mut depth = 0;
@@ -202,12 +207,10 @@ fn quoted(s: &str) -> String {
 }
 
 /// Una petición a MusicBrainz. Espera lo necesario para no pasar de una por segundo y, si el
-/// servidor está ocupado (pasa a menudo), lo intenta otras dos veces, cada vez más tarde.
+/// servidor está ocupado (pasa a menudo: responde 503), lo vuelve a intentar enseguida, hasta
+/// ocho veces. Esperar más entre intentos no ayuda: el límite es por segundo.
 async fn get(path: &str) -> Option<Value> {
-    for attempt in 0..3u64 {
-        if attempt > 0 {
-            tokio::time::sleep(Duration::from_secs(3 * attempt)).await;
-        }
+    for _ in 0..8 {
         if let Some(v) = get_once(path).await {
             return Some(v);
         }
@@ -241,39 +244,84 @@ async fn get_once(path: &str) -> Option<Value> {
     v.get("error").is_none().then_some(v)
 }
 
-/// El año y el ID del primer artista de la grabación. Una canción suele tener varias grabaciones
-/// (en vivo, remasterizada...): de las que coinciden bien, el año más antiguo.
-pub fn parse_recording(v: &Value) -> Option<(Option<i32>, Option<String>)> {
-    let recs = v["recordings"].as_array()?;
-    let good: Vec<&Value> = recs.iter().filter(|r| r["score"].as_u64().unwrap_or(100) >= 90).collect();
-    let good = if good.is_empty() {
-        recs.iter().filter(|r| r["score"].as_u64().unwrap_or(100) >= 80).take(1).collect()
-    } else {
-        good
-    };
-    let first = good.first()?;
+/// Para comparar nombres: sin tildes, mayúsculas, espacios ni signos.
+fn key(s: &str) -> String {
+    fold(s).chars().filter(|c| c.is_alphanumeric()).collect()
+}
+
+fn head(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
+}
+
+/// El título de MusicBrainz es el buscado (o lo empieza: «Can't Hold Us (feat. Ray Dalton)»).
+fn same_title(found: &str, wanted: &str) -> bool {
+    let (f, w) = (key(found), key(wanted));
+    !w.is_empty() && (f.starts_with(&w) || (f.chars().count() >= 6 && w.starts_with(&f)))
+}
+
+/// El artista acreditado es el buscado. Basta con que empiecen igual: «Frankie Valli & The Four
+/// Seasons» es «Frankie Valli and the Four Seasons».
+fn same_artist(found: &str, wanted: &str) -> bool {
+    let (f, w) = (key(found), key(wanted));
+    !f.is_empty() && !w.is_empty() && (f.contains(&head(&w, 6)) || w.contains(&head(&f, 6)))
+}
+
+/// Una canción por buscar.
+#[derive(Clone, Debug, Default)]
+pub struct Wanted {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    /// El año de la ficha de YouTube, si MusicBrainz no lo sabe.
+    pub fallback_year: Option<i32>,
+}
+
+/// Lo que dice una búsqueda de grabaciones de varias canciones a la vez sobre cada una: su año
+/// (el más antiguo de sus grabaciones y lanzamientos: los recopilatorios y remasterizados son
+/// posteriores) y el ID de su artista. `None`: no aparece.
+pub fn match_recordings(v: &Value, songs: &[(String, String)]) -> Vec<Option<(Option<i32>, Option<String>)>> {
+    let recs = v["recordings"].as_array().map(Vec::as_slice).unwrap_or_default();
     let year_of = |d: &str| d.get(..4)?.parse::<i32>().ok().filter(|y| (1900..=2100).contains(y));
-    let year = good
+    songs
         .iter()
-        .flat_map(|r| {
-            let own = r["first-release-date"].as_str().and_then(year_of);
-            let releases =
-                r["releases"].as_array().into_iter().flatten().filter_map(|x| x["date"].as_str().and_then(year_of));
-            own.into_iter().chain(releases)
+        .map(|(artist, song)| {
+            let credit = |r: &Value| -> Option<String> {
+                r["artist-credit"].as_array()?.iter().find_map(|c| {
+                    let name = c["name"].as_str().or(c["artist"]["name"].as_str())?;
+                    same_artist(name, artist).then(|| c["artist"]["id"].as_str().unwrap_or("").to_owned())
+                })
+            };
+            let hits: Vec<(&Value, String)> = recs
+                .iter()
+                .filter(|r| same_title(r["title"].as_str().unwrap_or(""), song))
+                .filter_map(|r| Some((r, credit(r)?)))
+                .collect();
+            let (_, id) = hits.first()?;
+            let year = hits
+                .iter()
+                .flat_map(|(r, _)| {
+                    let own = r["first-release-date"].as_str().and_then(year_of);
+                    let releases = r["releases"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|x| x["date"].as_str().and_then(year_of));
+                    own.into_iter().chain(releases)
+                })
+                .min();
+            Some((year, Some(id.clone()).filter(|id| !id.is_empty())))
         })
-        .min();
-    let artist = first["artist-credit"][0]["artist"]["id"].as_str().map(str::to_owned);
-    Some((year, artist))
+        .collect()
 }
 
-pub fn parse_artist_search(v: &Value) -> Option<String> {
-    let a = v["artists"].as_array()?.iter().find(|a| a["score"].as_u64().unwrap_or(100) >= 90)?;
-    a["id"].as_str().map(str::to_owned)
-}
+/// Géneros con sus votos, de más a menos.
+pub type Genres = Vec<(String, u32)>;
 
-/// Géneros (o, si no hay, etiquetas) de un artista, con sus votos.
-pub fn parse_genres(v: &Value) -> Vec<(String, u32)> {
-    let list = |key: &str| -> Vec<(String, u32)> {
+/// Géneros (o, si no hay, etiquetas) de un artista, con sus votos. Las búsquedas solo traen
+/// etiquetas; ahí los géneros van mezclados con otras («female vocals»), que no caen en ningún
+/// cajón.
+pub fn parse_genres(v: &Value) -> Genres {
+    let list = |key: &str| -> Genres {
         v[key]
             .as_array()
             .map(|a| {
@@ -287,54 +335,142 @@ pub fn parse_genres(v: &Value) -> Vec<(String, u32)> {
     if genres.is_empty() { list("tags") } else { genres }
 }
 
-async fn artist_genres(mbid: &str) -> Vec<(String, u32)> {
-    let file = artist_file(mbid);
-    if let Some(saved) = file.as_ref().and_then(|f| std::fs::read_to_string(f).ok()) {
-        return serde_json::from_str(&saved).unwrap_or_default();
-    }
-    let Some(v) = get(&format!("artist/{mbid}?inc=genres+tags&fmt=json")).await else { return Vec::new() };
-    let genres = parse_genres(&v);
-    if let Some(file) = file {
-        let _ = std::fs::create_dir_all(dir());
-        if let Ok(text) = serde_json::to_string(&genres) {
-            let _ = std::fs::write(file, text);
-        }
-    }
-    genres
+/// De una búsqueda de artistas, el ID y los géneros de cada uno.
+fn artists_in(v: &Value) -> Vec<(String, String, Genres)> {
+    v["artists"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| Some((a["id"].as_str()?.to_owned(), a["name"].as_str()?.to_owned(), parse_genres(a))))
+        .collect()
 }
 
-/// Pregunta a MusicBrainz por una canción y guarda la respuesta. `fallback_year`: el de la ficha
-/// de YouTube, si no aparece en MusicBrainz. Devuelve `None` sin guardar si no hubo conexión.
-pub async fn lookup(video_id: &str, title: &str, artist: &str, fallback_year: Option<i32>) -> Option<Info> {
-    let (artist, song) = guess(title, artist);
-    if artist.is_empty() {
-        let info = Info { year: fallback_year, genre: None };
-        save(video_id, &info);
-        return Some(info);
+fn saved_artist(mbid: &str) -> Option<Genres> {
+    serde_json::from_str(&std::fs::read_to_string(artist_file(mbid)?).ok()?).ok()
+}
+
+fn save_artist(mbid: &str, genres: &[(String, u32)]) {
+    if let (Some(file), Ok(text)) = (artist_file(mbid), serde_json::to_string(genres)) {
+        let _ = std::fs::create_dir_all(dir());
+        let _ = std::fs::write(file, text);
     }
-    let (year, mbid) = match &song {
-        Some(song) => {
-            let q = format!("recording:{} AND artist:{}", quoted(song), quoted(&artist));
-            let v = get(&format!("recording/?query={}&fmt=json&limit=5", encode(&q))).await?;
-            parse_recording(&v).unwrap_or((None, None))
+}
+
+/// Canciones por búsqueda de grabaciones. Cada una puede traer muchas versiones (en vivo,
+/// recopilatorios) y la respuesta tiene como mucho 100: con más se quedarían fuera.
+const PER_QUERY: usize = 10;
+
+/// Pregunta a MusicBrainz por un grupo de canciones (de 30 en 30 va bien) y guarda lo que sabe
+/// de cada una: unas pocas peticiones en vez de dos por canción. Devuelve cuántas guardó; las
+/// que no, porque MusicBrainz no respondió, se vuelven a preguntar la próxima vez.
+pub async fn lookup_group(songs: &[Wanted]) -> usize {
+    let guessed: Vec<(String, Option<String>)> = songs.iter().map(|s| guess(&s.title, &s.artist)).collect();
+    // 1. Las grabaciones, de diez en diez: el año y el ID del artista.
+    let mut found: Vec<Option<(Option<i32>, Option<String>)>> = vec![None; songs.len()];
+    let mut answered = vec![false; songs.len()];
+    let searchable: Vec<usize> =
+        (0..songs.len()).filter(|&i| guessed[i].1.is_some() && !guessed[i].0.is_empty()).collect();
+    let mut pending: Vec<Vec<usize>> = searchable.chunks(PER_QUERY).map(<[usize]>::to_vec).collect();
+    while let Some(batch) = pending.pop() {
+        let pairs: Vec<(String, String)> =
+            batch.iter().map(|&i| (guessed[i].0.clone(), guessed[i].1.clone().unwrap_or_default())).collect();
+        let q = pairs
+            .iter()
+            .map(|(a, t)| format!("(recording:{} AND artist:{})", quoted(t), quoted(a)))
+            .collect::<Vec<_>>()
+            .join(" OR ");
+        let Some(v) = get(&format!("recording/?query={}&fmt=json&limit=100", encode(&q))).await else { continue };
+        let full = v["recordings"].as_array().is_some_and(|r| r.len() >= 100);
+        let mut crowded = Vec::new();
+        for (&i, m) in batch.iter().zip(match_recordings(&v, &pairs)) {
+            match m {
+                // La respuesta se llenó con las versiones de otras: se pregunta aparte.
+                None if full && batch.len() > 1 => crowded.push(i),
+                m => {
+                    found[i] = m;
+                    answered[i] = true;
+                }
+            }
         }
-        None => (None, None),
-    };
-    let mbid = match mbid {
-        Some(id) => Some(id),
-        None => {
-            let q = format!("artist:{}", quoted(&artist));
-            let v = get(&format!("artist/?query={}&fmt=json&limit=3", encode(&q))).await?;
-            parse_artist_search(&v)
+        pending.extend(crowded.chunks(2).map(<[usize]>::to_vec));
+    }
+    for i in 0..songs.len() {
+        // Sin canción (un concierto) no hay grabación que buscar.
+        if guessed[i].1.is_none() || guessed[i].0.is_empty() {
+            answered[i] = true;
         }
-    };
-    let genre = match mbid {
-        Some(id) => bucket(&artist_genres(&id).await),
-        None => None,
-    };
-    let info = Info { year: year.or(fallback_year), genre };
-    save(video_id, &info);
-    Some(info)
+    }
+    // 2. Los géneros de los artistas con ID, de cuarenta en cuarenta (los ya guardados, no).
+    let mut genres: std::collections::HashMap<String, Genres> = Default::default();
+    let mut ids: Vec<String> = found.iter().flatten().filter_map(|(_, id)| id.clone()).collect();
+    ids.sort();
+    ids.dedup();
+    let mut missing = Vec::new();
+    for id in ids {
+        match saved_artist(&id) {
+            Some(g) => drop(genres.insert(id, g)),
+            None => missing.push(id),
+        }
+    }
+    let mut artists_ok = true;
+    for batch in missing.chunks(40) {
+        let q = batch.iter().map(|id| format!("arid:{id}")).collect::<Vec<_>>().join(" OR ");
+        let Some(v) = get(&format!("artist/?query={}&fmt=json&limit=100", encode(&q))).await else {
+            artists_ok = false;
+            continue;
+        };
+        for (id, _, g) in artists_in(&v) {
+            save_artist(&id, &g);
+            genres.insert(id, g);
+        }
+    }
+    // 3. Los artistas sin ID (no se encontró la canción, o era un concierto): por su nombre.
+    let mut names: Vec<String> = (0..songs.len())
+        .filter(|&i| answered[i] && found[i].as_ref().is_none_or(|(_, id)| id.is_none()))
+        .map(|i| guessed[i].0.clone())
+        .filter(|n| !n.is_empty())
+        .collect();
+    names.sort();
+    names.dedup();
+    let mut by_name: std::collections::HashMap<String, Genres> = Default::default();
+    for batch in names.chunks(25) {
+        let q = batch.iter().map(|n| format!("artist:{}", quoted(n))).collect::<Vec<_>>().join(" OR ");
+        let Some(v) = get(&format!("artist/?query={}&fmt=json&limit=100", encode(&q))).await else {
+            artists_ok = false;
+            continue;
+        };
+        // Solo si el nombre es el mismo: «Ricky Martin», no «Ricky Martin Tribute Band».
+        for (id, name, g) in artists_in(&v) {
+            if let Some(n) = batch.iter().find(|n| key(n) == key(&name)) {
+                by_name.entry(key(n)).or_insert_with(|| {
+                    save_artist(&id, &g);
+                    g
+                });
+            }
+        }
+        for n in batch {
+            by_name.entry(key(n)).or_default();
+        }
+    }
+    // 4. Se guarda cada canción con respuesta completa.
+    let mut saved = 0;
+    for (i, song) in songs.iter().enumerate() {
+        if !answered[i] {
+            continue;
+        }
+        let (year, id) = found[i].clone().unwrap_or((None, None));
+        let artist_genres = match &id {
+            Some(id) => genres.get(id),
+            None => by_name.get(&key(&guessed[i].0)),
+        };
+        if artist_genres.is_none() && !artists_ok && !guessed[i].0.is_empty() {
+            continue;
+        }
+        let info = Info { year: year.or(song.fallback_year), genre: artist_genres.and_then(|g| bucket(g)) };
+        save(&song.id, &info);
+        saved += 1;
+    }
+    saved
 }
 
 // ---- Los cajones -----------------------------------------------------------------------------
@@ -515,9 +651,11 @@ mod tests {
 
     #[test]
     fn titulos_de_youtube() {
+        assert_eq!(clean_title("Can't Hold Us (feat. Ray Dalton)"), "Can't Hold Us");
+        assert_eq!(clean_title("Feel It (From “Invincible”)"), "Feel It");
         assert_eq!(clean_title("Soda Stereo - De Música Ligera (Official Video)"), "Soda Stereo - De Música Ligera");
         assert_eq!(clean_title("Bohemian Rhapsody [Remastered 2011] | Queen"), "Bohemian Rhapsody");
-        assert_eq!(clean_title("Canción (feat. Alguien)"), "Canción (feat. Alguien)");
+        assert_eq!(clean_title("Canción (Acústica)"), "Canción (Acústica)", "lo demás entre paréntesis se queda");
         assert_eq!(
             guess("Soda Stereo - De Música Ligera (Official Video)", "Soda Stereo VEVO"),
             ("Soda Stereo".into(), Some("De Música Ligera".into()))
@@ -586,17 +724,32 @@ mod tests {
 
     #[test]
     fn respuestas_de_musicbrainz() {
+        // Una búsqueda de dos canciones a la vez: cada grabación se reparte por título y artista.
         let rec = json!({"recordings": [
-            {"score": 98, "first-release-date": "2008-06-01", "artist-credit": [{"artist": {"id": "abc-123"}}]},
-            {"score": 60, "first-release-date": "1970", "artist-credit": [{"artist": {"id": "malo"}}]},
-            {"score": 95, "first-release-date": "1990-06-01", "artist-credit": [{"artist": {"id": "otra"}}]}
+            {"title": "De Música Ligera", "first-release-date": "2008-06-01",
+             "artist-credit": [{"name": "Soda Stereo", "artist": {"id": "soda"}}]},
+            {"title": "De música ligera (en vivo)", "first-release-date": "1990-11",
+             "artist-credit": [{"name": "Soda Stereo", "artist": {"id": "soda"}}]},
+            {"title": "De Música Ligera", "first-release-date": "1970",
+             "artist-credit": [{"name": "Una Banda Tributo", "artist": {"id": "otra"}}]},
+            {"title": "Can't Take My Eyes Off You", "releases": [{"date": "1999-02"}, {"date": "1967"}],
+             "artist-credit": [{"name": "Frankie Valli & The Four Seasons", "artist": {"id": "fv"}}]}
         ]});
-        assert_eq!(parse_recording(&rec), Some((Some(1990), Some("abc-123".into()))));
-        let rec = json!({"recordings": [{"score": 100, "releases": [{"date": "1999-02"}, {"date": "1987"}], "artist-credit": []}]});
-        assert_eq!(parse_recording(&rec), Some((Some(1987), None)));
-        assert_eq!(parse_artist_search(&json!({"artists": [{"score": 100, "id": "x1"}]})).as_deref(), Some("x1"));
+        let songs = [
+            ("Soda Stereo".to_string(), "De Música Ligera".to_string()),
+            ("Frankie Valli and the Four Seasons".into(), "Can't Take My Eyes off You".into()),
+            ("Panther".into(), "Estoy Bien".into()),
+        ];
+        assert_eq!(
+            match_recordings(&rec, &songs),
+            vec![Some((Some(1990), Some("soda".into()))), Some((Some(1967), Some("fv".into()))), None]
+        );
         let a = json!({"genres": [], "tags": [{"name": "salsa", "count": 3}]});
         assert_eq!(parse_genres(&a), vec![("salsa".to_string(), 3)]);
+        let found =
+            artists_in(&json!({"artists": [{"id": "x1", "name": "Milo J", "tags": [{"name": "trap", "count": 2}]}]}));
+        assert_eq!(found, vec![("x1".into(), "Milo J".into(), vec![("trap".into(), 2)])]);
+        assert!(same_artist("MILO J", "Milo j") && !same_artist("Bizarrap", "Milo J"));
         assert_eq!(encode("a b\"á"), "a%20b%22%C3%A1");
     }
 }

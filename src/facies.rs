@@ -446,13 +446,19 @@ type Shelf = (Vec<SpineData>, Vec<(usize, String)>);
 /// Cómo se ordenan los cajones (la preferencia, cargada al abrir y cambiada desde la sala).
 static ROOM_SORT: Mutex<String> = Mutex::new(String::new());
 
-/// La búsqueda de géneros y años en curso para una sala.
+/// La búsqueda de géneros y años en curso: una sola a la vez, aunque se cierre y se vuelva a
+/// abrir la sala (dos a la vez pasarían del límite de MusicBrainz y responde «ocupado»).
 struct Lookup {
     list_id: String,
-    done: Arc<std::sync::atomic::AtomicUsize>,
+    done: usize,
     total: usize,
-    running: Arc<AtomicBool>,
 }
+
+static LOOKUP: Mutex<Option<Lookup>> = Mutex::new(None);
+
+/// Canciones por grupo: unas cinco peticiones a MusicBrainz, y los cajones se reordenan con
+/// cada grupo que llega.
+const LOOKUP_GROUP: usize = 20;
 
 /// Lo que el hilo de consulta ya mandó a la sala.
 #[derive(Default)]
@@ -460,7 +466,6 @@ struct RoomState {
     art_id: String,
     spines_key: String,
     fetching: HashSet<String>,
-    lookup: Option<Lookup>,
 }
 
 /// El año de la ficha de YouTube (de salida o, si no, de subida).
@@ -471,11 +476,7 @@ fn titulus_year(id: &str) -> Option<i32> {
 
 /// Ordena los discos en sus cajones y, si el orden necesita géneros o años que aún no se
 /// saben, empieza a preguntarlos (uno por segundo, solo los de esta sala).
-fn arrange_spines(
-    state: &mut RoomState,
-    list_id: &str,
-    mut spines: Vec<SpineData>,
-) -> (Vec<SpineData>, Vec<(usize, String)>) {
+fn arrange_spines(list_id: &str, mut spines: Vec<SpineData>) -> (Vec<SpineData>, Vec<(usize, String)>) {
     let sort = genus::Sort::from_key(&ROOM_SORT.lock().unwrap());
     let known: Vec<Option<genus::Info>> = spines.iter().map(|s| genus::load(&s.id)).collect();
     let items: Vec<genus::Item> = spines
@@ -496,35 +497,35 @@ fn arrange_spines(
         let year = item.year.map(|y| y.to_string());
         spine.detail = [item.genre.clone(), year].into_iter().flatten().collect::<Vec<_>>().join(" · ");
     }
-    let running = state.lookup.as_ref().is_some_and(|l| l.list_id == list_id && l.running.load(Ordering::Relaxed));
-    if sort.needs_lookup() && !running {
-        let todo: Vec<(String, String, String, Option<i32>)> = spines
+    let mut lookup = LOOKUP.lock().unwrap();
+    if sort.needs_lookup() && lookup.is_none() {
+        let todo: Vec<genus::Wanted> = spines
             .iter()
             .zip(&known)
             .filter(|(_, info)| info.is_none())
-            .map(|(s, _)| (s.id.clone(), s.title.clone(), s.artist.clone(), titulus_year(&s.id)))
+            .map(|(s, _)| genus::Wanted {
+                id: s.id.clone(),
+                title: s.title.clone(),
+                artist: s.artist.clone(),
+                fallback_year: titulus_year(&s.id),
+            })
             .collect();
         if !todo.is_empty() {
-            let done = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-            let flag = Arc::new(AtomicBool::new(true));
-            state.lookup = Some(Lookup {
-                list_id: list_id.to_owned(),
-                done: done.clone(),
-                total: todo.len(),
-                running: flag.clone(),
-            });
+            *lookup = Some(Lookup { list_id: list_id.to_owned(), done: 0, total: todo.len() });
             let list = list_id.to_owned();
             tokio::spawn(async move {
-                for (id, title, artist, year) in todo {
+                for group in todo.chunks(LOOKUP_GROUP) {
                     // Se dejó la sala o se cambió de orden: se para.
                     let sort = genus::Sort::from_key(&ROOM_SORT.lock().unwrap());
                     if *ROOM.lock().unwrap() != list || !sort.needs_lookup() {
                         break;
                     }
-                    let _ = genus::lookup(&id, &title, &artist, year).await;
-                    done.fetch_add(1, Ordering::Relaxed);
+                    genus::lookup_group(group).await;
+                    if let Some(l) = LOOKUP.lock().unwrap().as_mut() {
+                        l.done += group.len();
+                    }
                 }
-                flag.store(false, Ordering::Relaxed);
+                *LOOKUP.lock().unwrap() = None;
             });
         }
     }
@@ -588,11 +589,14 @@ async fn room_data(
     }
     let list = saved(&room_id);
     // Lo que cambia el orden de los cajones: la preferencia y cada pocas respuestas de MusicBrainz.
-    let lookup = state.lookup.as_ref().filter(|l| l.list_id == room_id);
-    let (done, total, running) =
-        lookup.map_or((0, 0, false), |l| (l.done.load(Ordering::Relaxed), l.total, l.running.load(Ordering::Relaxed)));
+    // (Si aún termina la de otra sala, esta empieza cuando acabe: cambia `order`.)
+    let (done, total, running, other) = match LOOKUP.lock().unwrap().as_ref() {
+        Some(l) if l.list_id == room_id => (l.done, l.total, true, false),
+        Some(_) => (0, 0, false, true),
+        None => (0, 0, false, false),
+    };
     let progress = if running { format!("Buscando géneros y años · {done} de {total}") } else { String::new() };
-    let order = format!("{}:{}:{}", ROOM_SORT.lock().unwrap(), done / 4, running);
+    let order = format!("{}:{done}:{running}:{other}", ROOM_SORT.lock().unwrap());
     let mut data = RoomData { list_id: room_id.clone(), song: None, art: None, spines: None, progress };
     let mpv = if playing == room_id { custos::connect(paths).await } else { None };
     let Some(mpv) = mpv else {
@@ -609,7 +613,7 @@ async fn room_data(
                 index,
                 ..SpineData::default()
             });
-            data.spines = Some(arrange_spines(state, &room_id, spines.collect()));
+            data.spines = Some(arrange_spines(&room_id, spines.collect()));
         }
         return Some(data);
     };
@@ -666,7 +670,7 @@ async fn room_data(
                 ..SpineData::default()
             })
         });
-        data.spines = Some(arrange_spines(state, &room_id, spines.collect()));
+        data.spines = Some(arrange_spines(&room_id, spines.collect()));
     }
     data.song = Some(RoomSongData { id, details, place });
     Some(data)
