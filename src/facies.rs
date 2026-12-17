@@ -179,6 +179,10 @@ struct NowPlaying {
     cover: Option<PathBuf>,
     /// La cola entera, solo si está abierta en la ventana.
     queue: Option<Vec<ordo::Entry>>,
+    /// Artista de la canción que suena, si la lista guardada lo sabe.
+    artist: String,
+    /// Dónde va y cuánto dura, en segundos.
+    position: Option<(f64, f64)>,
 }
 
 /// Portadas de las canciones: `~/.cache/vestigium/thumbs/<id>.jpg`, como mucho [`MAX_THUMBS`].
@@ -233,10 +237,12 @@ async fn query(paths: &custos::Paths, failed: &mut HashSet<String>) -> Option<No
     let paused = mpv.get("pause").await.ok().and_then(|v| v.as_bool()).unwrap_or(false);
     let offline = ordo::offline(&mpv).await;
     let list_id = tabularium::list_id(&running.url).unwrap_or_default();
-    let cover = match ordo::current_video_id(&mpv).await {
-        Some(id) => thumbnail(&id, failed).await,
+    let video_id = ordo::current_video_id(&mpv).await;
+    let cover = match &video_id {
+        Some(id) => thumbnail(id, failed).await,
         None => None,
     };
+    let artist = video_id.and_then(|id| saved(&list_id).songs.get(&id).map(|s| s.artist.clone())).unwrap_or_default();
     let queue = if QUEUE_OPEN.load(Ordering::Relaxed) { ordo::read(&mpv, &saved(&list_id)).await.ok() } else { None };
     Some(NowPlaying {
         list_id,
@@ -250,6 +256,8 @@ async fn query(paths: &custos::Paths, failed: &mut HashSet<String>) -> Option<No
         sleep_min: ordo::sleep_remaining(&mpv).await.map_or(0, |s| s.div_ceil(60) as i32),
         cover,
         queue,
+        artist,
+        position: if offline { None } else { ordo::position(&mpv).await },
     })
 }
 
@@ -283,6 +291,10 @@ fn apply(ui: &Vestigium, now: Option<NowPlaying>) {
     match now {
         Some(n) => {
             ui.set_now_title(n.title.into());
+            ui.set_now_artist(n.artist.into());
+            let (position, duration) = n.position.unwrap_or_default();
+            ui.set_now_position(position as f32);
+            ui.set_now_duration(duration as f32);
             ui.set_now_paused(n.paused);
             ui.set_sleep_min(n.sleep_min);
             SHOWN.with_borrow_mut(|shown| {
@@ -605,6 +617,7 @@ fn main() -> Result<(), slint::PlatformError> {
     });
     ui.on_jump(|index| run_engine(["jump".to_owned(), (index + 1).to_string()]));
     ui.on_set_volume(|volume| run_engine(["volume".to_owned(), volume.round().to_string()]));
+    ui.on_seek(|seconds| run_engine(["seek".to_owned(), format!("{:.1}", seconds.max(0.0))]));
     ui.on_set_normalize(|on| run_engine(["normalize", if on { "on" } else { "off" }]));
     ui.on_set_sleep(|minutes| {
         let arg = if minutes > 0 { minutes.to_string() } else { "off".into() };
@@ -654,6 +667,8 @@ mod tests {
         ui.set_now_active(true);
         ui.set_now_title("Canción de prueba".into());
         ui.set_now_list("Tiny Desk".into());
+        ui.set_now_position(50.0);
+        ui.set_now_duration(200.0);
         ui.set_queue(ModelRc::new(VecModel::from(vec![
             QueueItem { title: "Primera".into(), current: false },
             QueueItem { title: "Segunda".into(), current: true },
@@ -686,6 +701,7 @@ mod tests {
         record!(on_set_sleep, "sleep", minutes);
         record!(on_set_normalize, "normalize", on);
         record!(on_set_volume, "volume", volume);
+        record!(on_seek, "seek", seconds);
         // Como en main(): abrir y cerrar paneles cambia lo que se ve.
         {
             let (calls, weak) = (calls.clone(), ui.as_weak());
@@ -817,6 +833,10 @@ mod tests {
         expect(&calls, "menú → Ver cola", &["open-queue"]);
         click(&ui, "Cerrar cola").await;
         let _ = std::mem::take(&mut *calls.borrow_mut());
+
+        // Barra de progreso: un clic en medio va a la mitad de la canción.
+        click(&ui, "Progreso").await;
+        expect(&calls, "clic en la barra de progreso", &["seek 100"]);
 
         // El botón de la cola de la barra, y Esc para cerrarla.
         click(&ui, "Cola").await;
