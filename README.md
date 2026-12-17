@@ -183,16 +183,21 @@ en latín y en español debajo: *Tabularium* (tu estantería), *Ordo* (la cola) 
 temporizador).
 
 - **Arriba**: el campo para pegar el enlace de una lista (clic derecho para pegar).
-- **Tabularium, la estantería**: el inicio es el salón de la casa, y tus listas están en un
-  mueble de madera; si la ventana es ancha, a los lados hay una ventana de noche y un rincón
-  con lámpara y sillón. Cada lista es una funda de pie sobre un estante; la
+- **Tabularium, la estantería**: el inicio es el salón de una casa de mediados de siglo, y tus
+  listas están en baldas de nogal. Por la ventana se ve el cielo de ahora: el sol o la luna
+  (con su fase) donde están de verdad según tu zona horaria, nubes, estrellas y alguna estrella
+  fugaz; en las noches de lluvia de meteoros pasan muchas más. Muy de vez en cuando hay un
+  eclipse. Cada lista es una funda de pie sobre un estante; la
   que suena tiene el disco asomando. Al pasar el ratón aparece ▶, que reproduce o detiene sin
   entrar; su menú ⋯ cambia el nombre o la imagen, o la elimina. El hueco «+» del final lleva
   al campo del enlace. Con el teclado, las **flechas** eligen una funda y **Enter** la abre.
 - **La sala de una lista**: un clic en su funda la abre. En el centro, la funda con la
   portada de la canción que suena y su disco girando; al lado, su ficha (título, artistas,
   álbum, fecha de salida, duración y reproducciones), con «Detener la lista» o «Reproducir la
-  lista» y «Ver cola». En el mueble, un disco por canción: un clic la pone. Al cambiar de
+  lista» y «Ver cola». Encima del mueble está la ventana. En el mueble, un disco por canción,
+  en cajones de diez: un clic la pone. «Ordenar» los agrupa por lista, artista, década, género
+  o duración, con una etiqueta en cada cajón (las flechas pasan de cajones si no caben todos).
+  Década y género se preguntan a MusicBrainz poco a poco y se guardan. Al cambiar de
   canción, el disco vuelve a su funda y sale otra del mueble, con sus sonidos. La flecha de
   arriba o **Esc** vuelven a la estantería.
 - **Barra inferior**: a la izquierda, portada, título y artista; en el centro, detener,
@@ -260,13 +265,19 @@ no, lo dice.
 | Carpeta | Qué guarda |
 |---|---|
 | `~/.config/vestigium/` | tus listas guardadas y preferencias (volumen, igualar volumen) |
-| `~/.cache/vestigium/` | portadas, miniaturas de canciones (como mucho 30) y canciones de arranque |
+| `~/.cache/vestigium/` | portadas, miniaturas de canciones (como mucho 30), canciones de arranque, y el género y año de cada canción |
 | `~/.local/share/vestigium/` | imágenes personalizadas de las listas |
 | `~/.local/state/vestigium/` | registro de errores |
 
 Menú ⋮ de la ventana → «Borrar caché» (`vestigium clear-cache`) vacía la caché y la vuelve a
 preparar: sirve si una portada no se actualiza o la primera canción no suena. «Borrar todos mis
 datos…» (`vestigium purge`) detiene la música y borra las cuatro carpetas; pide confirmación.
+
+Al ordenar los discos de una sala por década o género, Vestigium pregunta a
+[MusicBrainz](https://musicbrainz.org) por el artista y el título de esas canciones (y nada
+más: ni quién eres ni qué escuchas aparte de eso), identificándose con el nombre del programa y
+la dirección de este repositorio, como pide su servicio. Con «Lista», «Artista» o «Duración» no
+se conecta a nada.
 
 ## Detalles
 
@@ -366,6 +377,8 @@ de cada archivo:
 | `src/praecursor.rs` | *Praecursor*, el que se adelanta | Prepara las canciones siguientes |
 | `src/praeludium.rs` | *Praeludium*, el preludio | La canción lista para arrancar al instante |
 | `src/arbitrium.rs` | *Arbitrium*, el albedrío | Tus preferencias |
+| `src/caelum.rs` | *Caelum*, el cielo | El cielo de la ventana, según la hora |
+| `src/genus.rs` | *Genus*, el linaje | Género y año de cada canción, y el orden de los cajones |
 | `src/annales.rs` | *Annales*, la crónica | El registro de errores |
 | `src/medicus.rs` | *Medicus*, el médico | `vestigium doctor` |
 | `src/lustratio.rs` | *Lustratio*, la purificación | Borrar caché y datos |

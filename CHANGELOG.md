@@ -42,16 +42,18 @@ pendiente (qué es y cómo se verifica) está en la [hoja de ruta](docs/ROADMAP.
 - 🔧 3.2 La que suena tiene el disco asomando de su funda
 - 🔧 3.3 ▶ y menú ⋯ en cada funda, y un hueco con «+» para añadir una lista
 - 🔧 3.4 Un clic en una funda abre su sala de vinilos; Esc vuelve a la estantería
-- 🔧 3.5 El inicio es el salón de la casa: la estantería es un mueble de madera, y si sobra ancho hay una ventana de noche, una lámpara de pie y un sillón
+- 🔧 3.5 El inicio es el salón de la casa, de mediados de siglo: pared de yeso con listones de nogal, aparador con tocadiscos, monstera y, si sobra ancho, lámpara de arco y butaca
+- 🔧 3.6 La ventana muestra el cielo de ahora: el sol y la luna (con su fase) en su sitio según la hora y la zona horaria, nubes, estrellas, estrellas fugaces y las lluvias de meteoros del año; su luz tiñe el cuarto. Un eclipse muy de vez en cuando (y un secreto para adelantarlo)
 
 ### Fase 4: la sala de vinilos
-- 🔧 4.1 Una sala acogedora: papel pintado, zócalo y suelo de madera, luz cálida, una planta y en el centro la funda de la canción que suena con su disco girando
+- 🔧 4.1 Una sala acogedora, la misma casa que el inicio con su ventana, y en el centro la funda de la canción que suena con su disco girando
 - 🔧 4.2 Cada disco del mueble de la sala es una canción de la lista (hasta 160): lo que viene y lo que ya sonó
 - ⬜ 4.3 Panel desplegable con las canciones y un buscador, encima de la sala: se cierra al elegir y una chincheta lo deja abierto
 - 🔧 4.4 Al cambiar de canción, el disco vuelve a su funda, sale otra de un sitio al azar del mueble, viaja al centro y baja la aguja
 - 🔧 4.5 Sonidos propios de la funda, el disco que se guarda y la aguja, al volumen de la música, y la opción de quitarlos con las animaciones
 - ⬜ 4.6 Prueba de resistencia de una hora en la sala
 - 🔧 4.7 La ficha de la canción junto al disco: título, artistas, álbum, fecha de salida, duración y reproducciones
+- 🔧 4.8 Los discos en un mueble bajo de nogal, en cajones de diez con etiqueta, que se ordenan por lista, artista, década, género o duración (género y año de MusicBrainz), con páginas si no caben
 
 ### Fase 5: «Ahora suena»
 - ⬜ 5.1 Portada en alta resolución
