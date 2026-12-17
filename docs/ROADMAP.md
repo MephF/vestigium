@@ -57,16 +57,16 @@ experimental, no una lista más.
 | 0.6 | Cuenta de AUR con clave SSH (la crea el dueño) y primer `git push` al AUR | `yay -S vestigium-bin` en un sistema limpio: instala, abre y suena |
 | 0.7 | La CI actualiza el AUR al publicar una versión estable | publicar `0.1.1`: `yay -Syu` la ofrece sola |
 
-## Fase 1 — Identidad y sistema de diseño
+## Fase 1 — Identidad y sistema de diseño (hecha en `dev`)
 
 | Paso | Qué | Cómo se verifica |
 |---|---|---|
-| 1.1 | Icono nuevo: un vinilo visto desde arriba cuyos surcos forman una **huella dactilar**, con la etiqueta central roja. Juega con el doble sentido de «huella»: vinilo y algo personal | icono en el menú de KDE, la bandeja y el widget multimedia, a 16, 32 y 256 px |
-| 1.1b | Tipografía: serif clásica, con aire de inscripción romana, solo para el logo y los títulos; el resto de la interfaz, moderna y limpia | capturas |
-| 1.1c | Cada sección lleva un título en latín con su nombre en español debajo: **Tabularium** (colección), **Spira** (ahora suena), **Carmina** (letra), **Interpres** (traducción), **Investigatio** (significado y datos curiosos), **Fortuna** (aleatorio) y **Somnus** (temporizador). En «Acerca de», la cita de la *Eneida*: *«Agnosco veteris vestigia flammae»* | capturas; nadie se pierde sin saber latín |
-| 1.2 | Valores de diseño en un solo sitio: colores, tipografía, espaciados, radios y sombras | captura: la ventana actual con los colores nuevos |
-| 1.3 | Escala grande: letra base de 15–16 px, controles de 40–48 px, ventana mínima de 960×600 y pantalla completa con F11 | capturas a 1080p y 1440p |
-| 1.4 | Un solo juego de iconos con licencia libre (p. ej. Material Symbols, Apache 2.0) | capturas; tests de clics |
+| 1.1 | ~~Icono nuevo: un vinilo visto desde arriba cuyos surcos forman una **huella dactilar**, con la etiqueta central roja. Juega con el doble sentido de «huella»: vinilo y algo personal~~ | hecho en `dev` (2026-12-16): menú de KDE y cabecera de la ventana; 16, 32 y 256 px revisados sobre fondo claro y oscuro |
+| 1.1b | ~~Tipografía: serif clásica, con aire de inscripción romana, solo para el logo y los títulos; el resto de la interfaz, moderna y limpia~~ | hecho en `dev` (2026-12-16): Cinzel e Inter, incluidas en el programa (+1 MB de RAM) |
+| 1.1c | ~~Cada sección lleva un título en latín con su nombre en español debajo: **Tabularium** (colección), **Spira** (ahora suena), **Carmina** (letra), **Interpres** (traducción), **Investigatio** (significado y datos curiosos), **Fortuna** (aleatorio) y **Somnus** (temporizador). En «Acerca de», la cita de la *Eneida*: *«Agnosco veteris vestigia flammae»*~~ | hecho en `dev` (2026-12-16): *Tabularium*, *Ordo* y *Somnus*, y «Acerca de»; el resto de nombres llega con su sección |
+| 1.2 | ~~Valores de diseño en un solo sitio: colores, tipografía, espaciados, radios y sombras~~ | hecho en `dev` (2026-12-16): `ui/ornatus.slint` |
+| 1.3 | ~~Escala grande: letra base de 15–16 px, controles de 40–48 px, ventana mínima de 960×600 y pantalla completa con F11~~ | hecho en `dev` (2026-12-16): capturas a 960×600, 1200×760, 1920×1080 y pantalla completa a 2560×1440; tests de F11 y Esc |
+| 1.4 | ~~Un solo juego de iconos con licencia libre (p. ej. Material Symbols, Apache 2.0)~~ | hecho en `dev` (2026-12-16): Material Symbols Rounded en `ui/signa.slint` |
 
 ## Fase 2 — Lo que le falta a la barra
 
