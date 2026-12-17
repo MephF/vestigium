@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Playlist {
     /// ID de YouTube (parámetro `list=`).
     pub id: String,
@@ -25,6 +25,44 @@ pub struct Playlist {
     /// Título de cada video (por ID), para mostrar la cola en la ventana.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub titles: HashMap<String, String>,
+    /// Artista y duración de cada video (por ID). Las listas guardadas antes no lo tienen hasta
+    /// que se vuelven a leer de YouTube, cosa que pasa al reproducirlas.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub songs: HashMap<String, Song>,
+}
+
+/// Lo que se sabe de una canción además de su título.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Song {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub artist: String,
+    /// En segundos; 0 si no se sabe.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub duration: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+/// El artista a partir del canal de YouTube: los canales automáticos de YouTube Music se llaman
+/// «Artista - Topic», y muchos oficiales llevan «VEVO» u «Official» pegado al nombre.
+pub fn artist_of_channel(channel: &str) -> String {
+    let mut name = channel.trim();
+    for suffix in [" - Topic", "VEVO", " Official", " Oficial"] {
+        if let Some(rest) = name.strip_suffix(suffix)
+            && !rest.trim().is_empty()
+        {
+            name = rest.trim();
+        }
+    }
+    name.to_owned()
+}
+
+/// 75 → «1:15»; 3725 → «1:02:05».
+pub fn format_duration(seconds: u32) -> String {
+    let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
 }
 
 impl Playlist {
@@ -214,6 +252,7 @@ pub struct Info {
     pub thumbnail: Option<String>,
     pub entries: Vec<String>,
     pub titles: HashMap<String, String>,
+    pub songs: HashMap<String, Song>,
 }
 
 /// Pregunta a yt-dlp el nombre, número de canciones y portada de la lista.
@@ -263,6 +302,17 @@ fn parse_info(v: &Value) -> Info {
             .into_iter()
             .flatten()
             .filter_map(|e| Some((e["id"].as_str()?.to_owned(), e["title"].as_str()?.to_owned())))
+            .collect(),
+        songs: entries
+            .into_iter()
+            .flatten()
+            .filter_map(|e| {
+                let song = Song {
+                    artist: e["channel"].as_str().or(e["uploader"].as_str()).map(artist_of_channel).unwrap_or_default(),
+                    duration: e["duration"].as_f64().map_or(0, |d| d.round() as u32),
+                };
+                (song != Song::default()).then(|| Some((e["id"].as_str()?.to_owned(), song))).flatten()
+            })
             .collect(),
     }
 }
@@ -327,6 +377,7 @@ pub fn add(url: &str, name: Option<String>) -> Result<Playlist, String> {
         icon: None,
         entries: info.entries,
         titles: info.titles,
+        songs: info.songs,
     };
 
     // Se vuelve a leer por si cambió mientras se consultaba a YouTube.
@@ -350,6 +401,7 @@ pub fn refresh(id: &str) -> Result<Playlist, String> {
         if !info.entries.is_empty() {
             p.entries = info.entries;
             p.titles = info.titles;
+            p.songs = info.songs;
             p.count = info.count;
         }
         updated = Some(p.clone());
@@ -438,6 +490,36 @@ mod tests {
         // Si ninguna trae título no se descarta nada.
         let v = json!({"title": "L", "playlist_count": 2, "entries": [{"id": "a"}, {"id": "b"}]});
         assert_eq!(parse_info(&v).entries, ["a", "b"]);
+    }
+
+    #[test]
+    fn guarda_artista_y_duracion() {
+        let v = json!({"title": "L", "entries": [
+            {"id": "a", "title": "Uno", "channel": "Flor de Jamaica - Topic", "duration": 250.0},
+            {"id": "b", "title": "Dos", "uploader": "NPR Music", "duration": 958},
+            {"id": "c", "title": "Tres"}]});
+        let info = parse_info(&v);
+        assert_eq!(info.songs["a"], Song { artist: "Flor de Jamaica".into(), duration: 250 });
+        assert_eq!(info.songs["b"], Song { artist: "NPR Music".into(), duration: 958 });
+        assert!(!info.songs.contains_key("c"), "sin datos no se guarda nada");
+    }
+
+    #[test]
+    fn artista_a_partir_del_canal() {
+        assert_eq!(artist_of_channel("Flor de Jamaica - Topic"), "Flor de Jamaica");
+        assert_eq!(artist_of_channel("MalumaVEVO"), "Maluma");
+        assert_eq!(artist_of_channel("Hernan Gomez Oficial"), "Hernan Gomez");
+        assert_eq!(artist_of_channel("Måneskin Official"), "Måneskin");
+        assert_eq!(artist_of_channel("VEVO"), "VEVO");
+        assert_eq!(artist_of_channel("David Guetta"), "David Guetta");
+    }
+
+    #[test]
+    fn formato_de_duracion() {
+        assert_eq!(format_duration(0), "0:00");
+        assert_eq!(format_duration(75), "1:15");
+        assert_eq!(format_duration(958), "15:58");
+        assert_eq!(format_duration(3725), "1:02:05");
     }
 
     #[test]

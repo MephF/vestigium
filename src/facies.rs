@@ -9,7 +9,7 @@ slint::include_modules!();
 
 use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -148,20 +148,21 @@ fn find(id: &str) -> Option<Playlist> {
 /// La cola está abierta en la ventana: solo entonces se lee entera en cada consulta.
 static QUEUE_OPEN: AtomicBool = AtomicBool::new(false);
 
-/// Títulos de la lista que suena, para la cola. Una lista grande ocupa cientos de KB en
-/// playlists.json: se vuelve a leer solo si el archivo cambió (fecha de modificación).
-type TitleCache = Option<(String, Option<std::time::SystemTime>, Arc<HashMap<String, String>>)>;
-static TITLES: Mutex<TitleCache> = Mutex::new(None);
+/// La lista guardada que suena (títulos, artistas y duraciones), para la cola. Una lista
+/// grande ocupa cientos de KB en playlists.json: se vuelve a leer solo si el archivo cambió
+/// (fecha de modificación).
+type SavedCache = Option<(String, Option<std::time::SystemTime>, Arc<tabularium::Playlist>)>;
+static SAVED: Mutex<SavedCache> = Mutex::new(None);
 
-fn titles(list_id: &str) -> Arc<HashMap<String, String>> {
+fn saved(list_id: &str) -> Arc<tabularium::Playlist> {
     let modified = std::fs::metadata(tabularium::config_file()).and_then(|m| m.modified()).ok();
-    let mut cache = TITLES.lock().unwrap();
+    let mut cache = SAVED.lock().unwrap();
     match &*cache {
-        Some((id, at, titles)) if id == list_id && *at == modified && modified.is_some() => titles.clone(),
+        Some((id, at, list)) if id == list_id && *at == modified && modified.is_some() => list.clone(),
         _ => {
-            let titles = Arc::new(find(list_id).map(|p| p.titles).unwrap_or_default());
-            *cache = Some((list_id.to_owned(), modified, titles.clone()));
-            titles
+            let list = Arc::new(find(list_id).unwrap_or_default());
+            *cache = Some((list_id.to_owned(), modified, list.clone()));
+            list
         }
     }
 }
@@ -236,7 +237,7 @@ async fn query(paths: &custos::Paths, failed: &mut HashSet<String>) -> Option<No
         Some(id) => thumbnail(&id, failed).await,
         None => None,
     };
-    let queue = if QUEUE_OPEN.load(Ordering::Relaxed) { ordo::read(&mpv, &titles(&list_id)).await.ok() } else { None };
+    let queue = if QUEUE_OPEN.load(Ordering::Relaxed) { ordo::read(&mpv, &saved(&list_id)).await.ok() } else { None };
     Some(NowPlaying {
         list_id,
         title: if offline {
@@ -340,7 +341,7 @@ fn close_queue(ui: &Vestigium) {
     ui.set_queue_open(false);
     ui.set_queue(ModelRc::default());
     SHOWN.with_borrow_mut(|shown| shown.queue = None);
-    *TITLES.lock().unwrap() = None;
+    *SAVED.lock().unwrap() = None;
 }
 
 fn watch_engine(ui: &Vestigium) {

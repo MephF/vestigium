@@ -234,16 +234,22 @@ async fn main() -> ExitCode {
 async fn print_queue(paths: &custos::Paths) -> Result<(), String> {
     let r = custos::running(paths).ok_or("No hay nada sonando.")?;
     let mpv = custos::connect(paths).await.ok_or("No se pudo conectar con mpv")?;
-    let titles = tabularium::list_id(&r.url)
+    let saved = tabularium::list_id(&r.url)
         .and_then(|id| tabularium::load().into_iter().find(|p| p.id == id))
-        .map(|p| p.titles)
         .unwrap_or_default();
     // Sin println!: con `| head` la tubería se cierra antes y println! entraría en pánico.
     use std::io::Write;
     let mut out = std::io::stdout().lock();
-    for (i, entry) in ordo::read(&mpv, &titles).await?.iter().enumerate() {
+    for (i, entry) in ordo::read(&mpv, &saved).await?.iter().enumerate() {
         let mark = if entry.current { "▶" } else { " " };
-        if writeln!(out, "{mark} {:>3}  {}", i + 1, entry.title).is_err() {
+        let mut line = format!("{mark} {:>3}  {}", i + 1, entry.title);
+        if !entry.artist.is_empty() {
+            line += &format!(" · {}", entry.artist);
+        }
+        if entry.duration > 0 {
+            line += &format!(" ({})", tabularium::format_duration(entry.duration));
+        }
+        if writeln!(out, "{line}").is_err() {
             break;
         }
     }
