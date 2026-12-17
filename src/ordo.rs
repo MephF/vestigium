@@ -251,11 +251,17 @@ mod tests {
                 ..Entry::default()
             })
             .collect();
-        let start = std::time::Instant::now();
-        let found = search(&list, "numero 3300");
-        let took = start.elapsed();
-        assert_eq!(found, [3300]);
-        // Una tecla no debería trabar la ventana: bastante menos que un fotograma.
+        assert_eq!(search(&list, "numero 3300"), [3300]);
+        // Una tecla no debería trabar la ventana. Cuenta la mejor de cinco pasadas: un pico de
+        // carga del equipo no es lentitud de la búsqueda.
+        let took = (0..5)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                search(&list, "numero 3300");
+                start.elapsed()
+            })
+            .min()
+            .unwrap();
         assert!(took.as_millis() < 50, "buscar en 3301 canciones tardó {took:?}");
     }
 
