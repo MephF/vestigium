@@ -129,6 +129,8 @@ fn room(ui: &Vestigium, playing: bool) {
                 cube: cube as i32,
                 pos: pos as i32,
                 detail: detail.join(" · ").into(),
+                // Alguna que YouTube no da, para ver cómo queda apagada.
+                unavailable: if i % 17 == 5 { "solo con YouTube Music Premium".into() } else { Default::default() },
             }
         })
         .collect();

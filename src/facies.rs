@@ -7,7 +7,7 @@
 
 slint::include_modules!();
 
-use slint::{ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
+use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::ffi::OsStr;
@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use vestigium::tabularium::{self, Playlist};
-use vestigium::{annales, arbitrium, caelum, custos, genus, imago, lustratio, medicus, ordo, titulus};
+use vestigium::{annales, arbitrium, caelum, custos, genus, imago, lustratio, medicus, ordo, praecursor, titulus};
 
 /// Nombre del .desktop de la ventana: KDE lo usa como icono del reproductor en el widget.
 const DESKTOP_ID: &str = vestigium::ID;
@@ -468,6 +468,8 @@ struct SpineData {
     pos: usize,
     /// «Rock · 1990», lo que se sepa.
     detail: String,
+    /// Por qué YouTube no la da (Premium, edad, borrada); vacío si se puede escuchar.
+    unavailable: String,
 }
 
 /// Los discos ya en sus cajones, y las etiquetas de los cajones.
@@ -626,7 +628,9 @@ async fn room_data(
         None => (0, 0, false, false),
     };
     let progress = if running { format!("Buscando géneros y años · {done} de {total}") } else { String::new() };
-    let order = format!("{}:{done}:{running}:{other}", ROOM_SORT.lock().unwrap());
+    // Las que YouTube no da se ven apagadas: cada una que se descubre cambia los discos.
+    let unavailable = praecursor::unavailable_songs();
+    let order = format!("{}:{done}:{running}:{other}:{}", ROOM_SORT.lock().unwrap(), unavailable.len());
     let mut data = RoomData { list_id: room_id.clone(), song: None, art: None, spines: None, progress };
     let mpv = if playing == room_id { custos::connect(paths).await } else { None };
     let Some(mpv) = mpv else {
@@ -641,6 +645,7 @@ async fn room_data(
                 artist: list.songs.get(id).map(|s| s.artist.clone()).unwrap_or_default(),
                 duration: list.songs.get(id).map_or(0, |s| s.duration),
                 index,
+                unavailable: unavailable.get(id).cloned().unwrap_or_default(),
                 ..SpineData::default()
             });
             data.spines = Some(arrange_spines(&room_id, spines.collect()));
@@ -692,6 +697,7 @@ async fn room_data(
             let id = e.video_id.clone()?;
             let duration = list.songs.get(&id).map_or(0, |s| s.duration);
             Some(SpineData {
+                unavailable: unavailable.get(&id).cloned().unwrap_or_default(),
                 id,
                 title: e.title.clone(),
                 artist: e.artist.clone(),
@@ -763,10 +769,23 @@ fn apply_room(ui: &Vestigium, room: Option<RoomData>) {
                     cube: s.cube as i32,
                     pos: s.pos as i32,
                     detail: s.detail.into(),
+                    unavailable: s.unavailable.into(),
                 }
             })
             .collect();
-        ui.set_room_spines(ModelRc::new(VecModel::from(spines)));
+        // Sin rehacer los discos si son los mismos sitios: rehacerlos perdería el clic que esté a
+        // medias (pasa a menudo mientras llegan géneros y años) y el ratón dejaría de estar encima.
+        let current = ui.get_room_spines();
+        match current.as_any().downcast_ref::<VecModel<Spine>>() {
+            Some(model) if model.row_count() == spines.len() => {
+                for (i, spine) in spines.into_iter().enumerate() {
+                    if model.row_data(i).as_ref() != Some(&spine) {
+                        model.set_row_data(i, spine);
+                    }
+                }
+            }
+            _ => ui.set_room_spines(ModelRc::new(VecModel::from(spines))),
+        }
         let labels: Vec<CubeLabel> =
             labels.into_iter().map(|(cube, text)| CubeLabel { cube: cube as i32, text: text.into() }).collect();
         ui.set_room_labels(ModelRc::new(VecModel::from(labels)));
@@ -1312,6 +1331,11 @@ fn main() -> Result<(), slint::PlatformError> {
         let weak = ui.as_weak();
         move |list, spine| {
             let Some(ui) = weak.upgrade() else { return };
+            if !spine.unavailable.is_empty() {
+                let message = format!("«{}» no se puede escuchar: {}.", spine.title, spine.unavailable);
+                show(&ui, &message, true);
+                return;
+            }
             if ui.get_now_active() && ui.get_now_id() == list {
                 run_engine(["jump".to_owned(), (spine.index + 1).to_string()]);
             } else if let Some(p) = find(&list) {
@@ -1340,6 +1364,9 @@ fn main() -> Result<(), slint::PlatformError> {
         let last: Rc<RefCell<(String, Option<Instant>)>> = Rc::default();
         move |list, spine| {
             let Some(ui) = weak.upgrade() else { return };
+            if !spine.unavailable.is_empty() {
+                return;
+            }
             let mut last = last.borrow_mut();
             let key = format!("{list}/{}", spine.id);
             if last.0 == key || last.1.is_some_and(|at| at.elapsed() < Duration::from_millis(1500)) {
@@ -1583,6 +1610,14 @@ mod tests {
         expect(&calls, "el ratón sobre un disco", &["hint PL1 s1"]);
         wait(400).await;
         expect(&calls, "el ratón sigue quieto", &[]);
+        // Una que YouTube no da: se ve apagada y, al pasar el ratón, dice por qué.
+        ui.set_room_spines(ModelRc::new(VecModel::from(vec![
+            spine("s0", "Uno", 0),
+            spine("s1", "Dos", 1),
+            Spine { unavailable: "solo con YouTube Music Premium".into(), ..spine("s2", "Tres", 2) },
+        ])));
+        find(&ui, "Disco Tres").single_click(PointerEventButton::Middle).await;
+        assert!(visible(&ui, "No se puede escuchar: solo con YouTube Music Premium"), "el disco dice por qué no suena");
         // El orden de los cajones: se elige en su menú y se recuerda.
         // (A 960 px el botón dice solo el orden, sin «Ordenar:».)
         click(&ui, "Lista").await;
@@ -1718,6 +1753,18 @@ mod tests {
         // Barra de progreso: un clic en medio va a la mitad de la canción.
         click(&ui, "Progreso").await;
         expect(&calls, "clic en la barra de progreso", &["seek 100"]);
+        // Hasta que el motor llega, la barra se queda donde se soltó (no vuelve a 0:50 un momento).
+        let shown = |ui: &Vestigium| find(ui, "Progreso").accessible_value().unwrap_or_default().to_string();
+        assert_eq!(shown(&ui), "1:40", "tras soltar, la barra sigue donde se dejó");
+        ui.set_now_position(51.0);
+        wait(20).await;
+        assert_eq!(shown(&ui), "1:40", "una posición vieja del motor no la devuelve atrás");
+        ui.set_now_position(100.0);
+        wait(20).await;
+        ui.set_now_position(103.0);
+        wait(20).await;
+        assert_eq!(shown(&ui), "1:43", "cuando el motor llega, la barra vuelve a seguirlo");
+        ui.set_now_position(50.0);
 
         // El botón de la cola de la barra, y Esc para cerrarla.
         click(&ui, "Cola").await;

@@ -39,6 +39,7 @@ export struct Spine {
     cube: int, // cajón del mueble (contando todas las páginas) y sitio dentro (0–9)
     pos: int,
     detail: string, // «Rock · 1990», lo que se sepa
+    unavailable: string, // por qué YouTube no la da (Premium, edad…); vacío si se puede escuchar
 }
 
 export struct CubeLabel {
@@ -356,15 +357,31 @@ component AccentSlider inherits Rectangle {
 }
 
 // Barra de progreso de la canción, con el tiempo a cada lado. Un clic o arrastrar avanza;
-// mientras se arrastra, el motor no la mueve. Sin duración (cargando) no hace nada.
+// mientras se arrastra, el motor no la mueve, y al soltar se queda donde se dejó hasta que el
+// motor llega ahí (si no, volvería un momento al sitio de antes). Sin duración no hace nada.
 component SeekBar inherits HorizontalLayout {
     in property <float> position; // segundos
     in property <float> duration; // segundos; 0 si aún no se sabe
     callback seek(float);
 
     property <float> drag;
+    // Se soltó y el motor aún no ha llegado a `drag`.
+    property <bool> landing;
     property <bool> known: root.duration > 0;
-    property <float> shown: !root.known ? 0 : touch.pressed ? root.drag : max(0, min(root.position, root.duration));
+    property <float> shown: !root.known ? 0
+        : touch.pressed || root.landing ? root.drag
+        : max(0, min(root.position, root.duration));
+    changed position => {
+        if root.landing && abs(root.position - root.drag) < 2 {
+            root.landing = false;
+        }
+    }
+    // Si el salto no llega (p. ej. falló), a los 3 s vuelve a mostrar lo que diga el motor.
+    Timer {
+        interval: 3s;
+        running: root.landing;
+        triggered => { root.landing = false; }
+    }
 
     // 75 → «1:15»; 3725 → «1:02:05».
     pure function clock(seconds: float) -> string {
@@ -428,7 +445,9 @@ component SeekBar inherits HorizontalLayout {
                 if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
                     root.drag-to(self.mouse-x);
                 } else if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
-                    root.seek(Math.round(root.drag));
+                    root.drag = Math.round(root.drag);
+                    root.landing = true;
+                    root.seek(root.drag);
                 }
             }
             moved => {
@@ -1570,30 +1589,40 @@ component RoomView inherits Rectangle {
         }
     }
 
-    for spine[k] in root.spines: Rectangle {
+    // Cada disco: un hueco fijo, del alto del disco más lo que sube, que recibe el ratón; dentro,
+    // el disco, que sube al pasar por encima. Si el disco y su zona subieran juntos, al apuntar a
+    // su parte baja el disco se iría de debajo del ratón, bajaría, volvería a subir… y el clic,
+    // que pide pulsar y soltar sobre lo mismo, a veces se perdía.
+    for spine[k] in root.spines: slot := Rectangle {
         visible: Math.floor(spine.cube / root.cubes) == root.page;
         property <bool> lifted: root.hover == k || (root.stage == 1 && root.origin == k) || root.chosen == k;
         property <bool> gone: root.stage == 2 && root.origin == k;
+        property <length> lift: 14px;
         x: root.spine-x(k);
-        y: root.spine-y(k) - (self.lifted ? 14px : 0);
+        y: root.spine-y(k) - self.lift;
         width: root.spine-w - 1px;
-        height: root.spine-h(k);
-        opacity: self.gone ? 0 : 1;
-        border-radius: 1px;
-        background: spine.color;
-        animate y, opacity { duration: 160ms; easing: ease-out; }
+        height: root.spine-h(k) + self.lift;
         accessible-role: button;
         accessible-label: "Disco " + spine.title;
         accessible-action-default => { root.chosen = k; root.choose(spine); }
-        // Filo de luz y una etiqueta pequeña, como en los lomos de verdad.
         Rectangle {
-            width: 1px;
-            background: #ffffff30;
-        }
-        Rectangle {
-            y: parent.height * 0.22;
-            height: parent.height * 0.18;
-            background: #ffffff22;
+            y: slot.lifted ? 0 : slot.lift;
+            height: root.spine-h(k);
+            // Las que YouTube no da, apagadas.
+            opacity: slot.gone ? 0 : spine.unavailable != "" ? 0.3 : 1;
+            border-radius: 1px;
+            background: spine.color;
+            animate y, opacity { duration: 160ms; easing: ease-out; }
+            // Filo de luz y una etiqueta pequeña, como en los lomos de verdad.
+            Rectangle {
+                width: 1px;
+                background: #ffffff30;
+            }
+            Rectangle {
+                y: parent.height * 0.22;
+                height: parent.height * 0.18;
+                background: #ffffff22;
+            }
         }
         TouchArea {
             mouse-cursor: pointer;
@@ -1643,6 +1672,12 @@ component RoomView inherits Rectangle {
             if spine.detail != "": Text {
                 text: spine.detail;
                 color: Room.lamp;
+                font-size: Fonts.xs;
+                overflow: elide;
+            }
+            if spine.unavailable != "": Text {
+                text: "No se puede escuchar: " + spine.unavailable;
+                color: Palette.error;
                 font-size: Fonts.xs;
                 overflow: elide;
             }
