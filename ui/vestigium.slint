@@ -1892,69 +1892,105 @@ export component Vestigium inherits Window {
                 }
             }
 
-            // El panel de las listas guardadas.
-            Rectangle {
+            // El panel de las listas guardadas: el salón de la casa. La estantería es un mueble
+            // de pie sobre el suelo; a los lados, si cabe, una ventana de noche y un rincón con
+            // lámpara y sillón.
+            home := Rectangle {
                 vertical-stretch: 1;
                 background: Palette.bg;
                 border-radius: Radius.lg;
                 clip: true;
+
+                property <bool> compact: self.height < 520px;
+                property <length> floor-h: max(24px, min(56px, self.height * 0.08));
+                property <length> floor-y: self.height - self.floor-h;
+                // Ancho de cada lado decorado (0: no caben adornos).
+                property <length> deco: self.width >= 1180px ? max(150px, min(290px, self.width * 0.12)) : 0px;
+                property <length> case-x: self.deco > 0 ? self.deco : Space.md;
+                property <length> case-w: self.width - 2 * self.case-x;
+                property <length> case-top: header.height + (self.compact ? Space.xs : Space.sm);
+                property <length> case-bottom: self.floor-y + self.floor-h * 0.35;
+                property <length> frame: 14px;
+                property <length> crown: 16px;
+                property <length> plinth: 18px;
 
                 // Un clic en el fondo saca el cursor del campo del enlace.
                 TouchArea {
                     clicked => { keys.focus(); }
                 }
 
-                // La pared de la habitación, con la luz cálida de una lámpara arriba.
+                // Todo el salón queda oculto mientras la sala lo tapa: así el disco que gira no
+                // obliga a redibujar lo de debajo.
                 Rectangle {
-                    background: @linear-gradient(180deg, Room.wall-top 0%, Room.wall-bottom 100%);
-                }
-                Rectangle {
-                    x: (parent.width - self.width) / 2;
-                    y: -self.height * 0.45;
-                    width: max(900px, parent.width);
-                    height: self.width * 0.7;
-                    background: @radial-gradient(circle, Room.lamp.with-alpha(0.16) 0%, Room.lamp.with-alpha(0.05) 40%, Room.lamp.with-alpha(0) 70%);
-                }
-
-                // Tabularium: la estantería. Cada lista es una funda de pie sobre un estante de
-                // madera; caben tantas por estante como permita el ancho.
-                shelf := Flickable {
-                    property <length> pad: Space.lg;
-                    property <length> gap: Space.lg;
-                    property <length> avail: self.width - 2 * self.pad;
-                    // Fundas de unos 190 px, y más grandes en pantallas anchas (hasta 280 px).
-                    property <length> target: max(190px, min(250px, self.avail / 9));
-                    out property <int> cols: max(2, Math.floor((self.avail + self.gap) / (self.target + self.gap)));
-                    out property <length> cell: min(280px, (self.avail - (self.cols - 1) * self.gap) / self.cols);
-                    property <length> offset: self.pad + (self.avail - self.cols * self.cell - (self.cols - 1) * self.gap) / 2;
-                    out property <length> row-height: self.cell * (1 + Room.headroom) + Room.plank + Space.sm + Room.caption + Space.md;
-                    property <int> slots: root.playlists.length + 1;
-                    property <int> rows: Math.ceil(self.slots / self.cols);
-                    out property <length> grid-top: header.preferred-height;
-
-                    width: 100%;
-                    height: 100%;
-                    // Tapada por la sala: el renderizador dibuja también lo que queda debajo.
                     visible: !root.room-open;
-                    content-width: self.width;
-                    content-height: self.grid-top + self.rows * self.row-height + Space.md;
+                    RoomBackdrop {
+                        floor-y: home.floor-y;
+                        lamp: 0.12;
+                    }
 
-                    // En ventanas bajas, la cabecera se compacta para que quepa un estante entero.
-                    property <bool> compact: self.height < 520px;
+                    // --- Los adornos, a los lados ---
+                    // La luz de la lámpara de pie sobre la pared.
+                    if home.deco > 0: Rectangle {
+                        property <length> size: home.deco * 2.6;
+                        x: home.width - home.deco * 0.42 - self.size / 2;
+                        y: home.floor-y - lamp.height * 0.78 - self.size / 2;
+                        width: self.size;
+                        height: self.size;
+                        background: @radial-gradient(circle, Room.lamp.with-alpha(0.2) 0%, Room.lamp.with-alpha(0.07) 35%, Room.lamp.with-alpha(0) 70%);
+                    }
+                    // La ventana, con un poto en el alféizar.
+                    if home.deco > 0: Rectangle {
+                        property <length> room-h: home.floor-y - home.case-top;
+                        width: min(home.deco * 0.84, self.room-h * 0.74 * 240 / 340);
+                        height: self.width * 340 / 240;
+                        x: (home.deco - self.width) / 2;
+                        y: home.case-top + (self.room-h * 0.82 - self.height) / 2;
+                        Image {
+                            source: @image-url("../assets/sala/ventana.svg");
+                            image-fit: contain;
+                        }
+                        Image {
+                            width: parent.width * 0.42;
+                            height: self.width * 260 / 200;
+                            x: parent.width * 0.64 - self.width / 2;
+                            y: parent.height * 290 / 340 - self.height * 0.68;
+                            source: @image-url("../assets/sala/planta.svg");
+                            image-fit: contain;
+                        }
+                    }
+                    lamp := Image {
+                        visible: home.deco > 0;
+                        height: min(380px, (home.floor-y - home.case-top) * 0.74, home.deco * 1.7);
+                        width: self.height * 160 / 480;
+                        x: home.width - home.deco * 0.42 - self.width / 2;
+                        y: home.floor-y + home.floor-h * 0.2 - self.height;
+                        source: @image-url("../assets/sala/lampara.svg");
+                        image-fit: contain;
+                    }
+                    if home.deco > 0: Image {
+                        width: home.deco * 0.98;
+                        height: self.width * 250 / 300;
+                        x: home.width - home.deco + (home.deco - self.width) / 2 - home.deco * 0.08;
+                        y: home.floor-y + home.floor-h * 0.55 - self.height;
+                        source: @image-url("../assets/sala/sillon.svg");
+                        image-fit: contain;
+                    }
+
+                    // Sobre la pared: el nombre de la sección, en latín, y en español debajo.
                     header := VerticalLayout {
+                        x: home.case-x;
                         y: 0;
-                        width: shelf.width;
+                        width: home.case-w;
                         height: self.preferred-height;
                         padding: Space.lg;
-                        padding-top: shelf.compact ? Space.md : Space.lg;
+                        padding-top: home.compact ? Space.md : Space.lg;
                         padding-bottom: 0;
                         spacing: Space.sm;
 
-                        // Cabecera de la sección: su nombre en latín, y en español debajo.
                         SectionTitle {
-                            small: shelf.compact;
+                            small: home.compact;
                             padding-left: Space.xs;
-                            padding-top: shelf.compact ? 0 : Space.xs;
+                            padding-top: home.compact ? 0 : Space.xs;
                             latin: "Tabularium";
                             spanish: "Tu estantería · " + (root.playlists.length == 1 ? "1 lista" : root.playlists.length + " listas");
                         }
@@ -1976,11 +2012,91 @@ export component Vestigium inherits Window {
                         }
                     }
 
+                    // --- El mueble: cornisa, laterales, fondo de tablas y zócalo ---
+                    Rectangle {
+                        x: home.case-x + home.frame;
+                        y: home.case-top + home.crown;
+                        width: home.case-w - 2 * home.frame;
+                        height: home.case-bottom - home.plinth - self.y;
+                        background: @linear-gradient(180deg, #1d130d 0%, #140d09 100%);
+                        // Juntas entre las tablas del fondo (solo las que caen dentro).
+                        for i in Math.floor((self.width - 2px) / 150px): Rectangle {
+                            x: i * 150px + 149px;
+                            width: 1px;
+                            background: #00000060;
+                        }
+                    }
+                    Rectangle {
+                        x: home.case-x;
+                        y: home.case-top;
+                        width: home.frame;
+                        height: home.case-bottom - self.y;
+                        background: @linear-gradient(90deg, Room.wood-dark 0%, Room.wood 45%, Room.wood-dark 100%);
+                    }
+                    Rectangle {
+                        x: home.case-x + home.case-w - home.frame;
+                        y: home.case-top;
+                        width: home.frame;
+                        height: home.case-bottom - self.y;
+                        background: @linear-gradient(90deg, Room.wood-dark 0%, Room.wood 55%, Room.wood-dark 100%);
+                    }
+                    Rectangle {
+                        x: home.case-x - 6px;
+                        y: home.case-top;
+                        width: home.case-w + 12px;
+                        height: home.crown;
+                        border-radius: 2px;
+                        background: @linear-gradient(180deg, Room.wood-light 0%, Room.wood 40%, Room.wood-dark 100%);
+                        drop-shadow-blur: 10px;
+                        drop-shadow-offset-y: 4px;
+                        drop-shadow-color: #00000090;
+                    }
+                    Rectangle {
+                        x: home.case-x - 3px;
+                        y: home.case-bottom - home.plinth;
+                        width: home.case-w + 6px;
+                        height: home.plinth;
+                        border-radius: 2px;
+                        background: @linear-gradient(180deg, Room.wood 0%, Room.wood-dark 60%, #2a190f 100%);
+                        drop-shadow-blur: 12px;
+                        drop-shadow-offset-y: 4px;
+                        drop-shadow-color: #000000a0;
+                    }
+
+                }
+
+                // Tabularium: la estantería. Cada lista es una funda de pie sobre un estante de
+                // madera; caben tantas por estante como permita el ancho.
+                shelf := Flickable {
+                    x: home.case-x + home.frame;
+                    y: home.case-top + home.crown;
+                    width: home.case-w - 2 * home.frame;
+                    height: home.case-bottom - home.plinth - self.y;
+                    property <length> pad: Space.md;
+                    property <length> gap: Space.lg;
+                    property <length> avail: self.width - 2 * self.pad;
+                    // Fundas de unos 170 px, y más grandes en pantallas anchas (hasta 280 px); nunca
+                    // tanto que un estante entero, con sus títulos, no quepa en el mueble.
+                    property <length> fit: max(140px, (self.height - self.grid-top - Room.plank - Space.sm - Room.caption - Space.md) / (1 + Room.headroom));
+                    property <length> target: min(self.fit, max(170px, min(250px, self.avail / 9)));
+                    out property <int> cols: max(2, Math.floor((self.avail + self.gap) / (self.target + self.gap)));
+                    out property <length> cell: min(280px, self.fit, (self.avail - (self.cols - 1) * self.gap) / self.cols);
+                    property <length> offset: self.pad + (self.avail - self.cols * self.cell - (self.cols - 1) * self.gap) / 2;
+                    out property <length> row-height: self.cell * (1 + Room.headroom) + Room.plank + Space.sm + Room.caption + Space.md;
+                    property <int> slots: root.playlists.length + 1;
+                    property <int> rows: Math.ceil(self.slots / self.cols);
+                    out property <length> grid-top: Space.sm;
+
+                    // Tapada por la sala: el renderizador dibuja también lo que queda debajo.
+                    visible: !root.room-open;
+                    content-width: self.width;
+                    content-height: self.grid-top + self.rows * self.row-height;
+
                     // Los estantes, detrás de las fundas.
                     for row in shelf.rows: Rectangle {
-                        x: Space.xs;
+                        x: 0;
                         y: shelf.grid-top + row * shelf.row-height + shelf.cell * (1 + Room.headroom);
-                        width: shelf.width - 2 * Space.xs;
+                        width: shelf.width;
                         height: Room.plank;
                         border-radius: 2px;
                         background: @linear-gradient(180deg, Room.wood-light 0%, Room.wood 22%, Room.wood-dark 100%);
