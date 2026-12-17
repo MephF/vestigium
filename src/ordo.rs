@@ -67,6 +67,45 @@ pub fn build(playlist: &Value, ids: &Value, saved: &Playlist, current_title: Opt
         .collect()
 }
 
+/// Un momento de la canción escrito por una persona: «90», «1:30» o «1:02:05» (absoluto), o
+/// con signo, «+10» o «-1:00», relativo a donde va. Devuelve los segundos y si es relativo.
+pub fn parse_position(text: &str) -> Option<(f64, bool)> {
+    let text = text.trim();
+    let (sign, rest) = match text.as_bytes().first()? {
+        b'+' => (1.0, &text[1..]),
+        b'-' => (-1.0, &text[1..]),
+        _ => (0.0, text),
+    };
+    let parts: Vec<&str> = rest.split(':').collect();
+    if parts.len() > 3 || parts.iter().any(|p| p.is_empty()) {
+        return None;
+    }
+    let mut seconds = 0.0;
+    for (i, part) in parts.iter().enumerate() {
+        let n: f64 = part.parse().ok().filter(|n: &f64| n.is_finite() && *n >= 0.0)?;
+        // Los minutos y segundos que siguen a otro campo no pasan de 59.
+        if i > 0 && n >= 60.0 {
+            return None;
+        }
+        seconds = seconds * 60.0 + n;
+    }
+    Some(if sign == 0.0 { (seconds, false) } else { (sign * seconds, true) })
+}
+
+/// Dónde va la canción que suena y cuánto dura, en segundos. `None` si no suena nada o aún no
+/// se sabe (mientras carga).
+pub async fn position(mpv: &Mpv) -> Option<(f64, f64)> {
+    let pos = mpv.get("time-pos").await.ok()?.as_f64()?;
+    let duration = mpv.get("duration").await.ok()?.as_f64()?;
+    Some((pos, duration))
+}
+
+/// Salta a un momento de la canción: absoluto, o relativo a donde va.
+pub async fn seek(mpv: &Mpv, seconds: f64, relative: bool) -> Result<(), String> {
+    let mode = if relative { "relative" } else { "absolute" };
+    mpv.command(json!(["seek", seconds, mode])).await.map(drop)
+}
+
 /// Lee la cola del mpv en marcha.
 pub async fn read(mpv: &Mpv, saved: &Playlist) -> Result<Vec<Entry>, String> {
     let playlist = mpv.get("playlist").await?;
@@ -148,6 +187,19 @@ mod tests {
         assert_eq!(q[0].title, "Suena ahora");
         let q = build(&playlist, &Value::Null, &Playlist::default(), Some("https://music.youtube.com/watch?v=zzz"));
         assert_eq!(q[0].title, "Canción 1");
+    }
+
+    #[test]
+    fn momentos_de_la_cancion() {
+        assert_eq!(parse_position("90"), Some((90.0, false)));
+        assert_eq!(parse_position("1:30"), Some((90.0, false)));
+        assert_eq!(parse_position("1:02:05"), Some((3725.0, false)));
+        assert_eq!(parse_position("+10"), Some((10.0, true)));
+        assert_eq!(parse_position("-1:00"), Some((-60.0, true)));
+        assert_eq!(parse_position("0:07.5"), Some((7.5, false)));
+        for bad in ["", "1:", "1:75", "a", "1:2:3:4", "--5", "inf"] {
+            assert_eq!(parse_position(bad), None, "{bad:?}");
+        }
     }
 
     #[test]

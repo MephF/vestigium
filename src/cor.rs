@@ -35,6 +35,7 @@ Uso:
   vestigium status                    Muestra qué está sonando
   vestigium queue                     Muestra la cola de canciones
   vestigium jump <n>                  Salta a la canción n de la cola
+  vestigium seek <momento>            Va a ese momento de la canción: 1:30, 90, +10 o -10
   vestigium volume [<0-100>]          Muestra o cambia el volumen (se recuerda)
   vestigium normalize [on|off]        Iguala el volumen entre canciones (activado por defecto)
   vestigium sleep [<minutos>|off]     Detiene la música dentro de unos minutos
@@ -149,6 +150,15 @@ async fn main() -> ExitCode {
         Some("jump") => match args.get(1).and_then(|n| n.parse::<usize>().ok()).filter(|&n| n > 0) {
             Some(n) => match custos::connect(&paths).await {
                 Some(mpv) => ordo::request_jump(&mpv, n - 1).await,
+                None => Err("No hay nada sonando.".into()),
+            },
+            None => return fail(&USAGE),
+        },
+        Some("seek") => match args.get(1).and_then(|t| ordo::parse_position(t)) {
+            Some((seconds, relative)) => match custos::connect(&paths).await {
+                Some(mpv) => {
+                    ordo::seek(&mpv, seconds, relative).await.map_err(|_| "Ahora no suena ninguna canción.".into())
+                }
                 None => Err("No hay nada sonando.".into()),
             },
             None => return fail(&USAGE),
@@ -417,6 +427,10 @@ async fn status(paths: &custos::Paths) -> Result<(), String> {
         return Ok(());
     }
     println!("Canción: {} ({pos}/{count})", title.as_str().unwrap_or("?"));
+    if let Some((at, duration)) = ordo::position(&mpv).await {
+        let time = |s: f64| tabularium::format_duration(s.max(0.0).round() as u32);
+        println!("Tiempo:  {} / {}", time(at), time(duration));
+    }
     println!("Estado:  {}", if paused { "en pausa" } else { "sonando" });
     Ok(())
 }
