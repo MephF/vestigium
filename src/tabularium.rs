@@ -249,7 +249,9 @@ pub fn watch_url(video_id: &str) -> String {
 pub struct Info {
     pub title: String,
     pub count: Option<u32>,
-    pub thumbnail: Option<String>,
+    /// Las portadas que ofrece YouTube, de la más grande a la más pequeña (la más grande a veces
+    /// no existe: en los álbumes, `maxresdefault.jpg` da 404).
+    pub thumbnails: Vec<String>,
     pub entries: Vec<String>,
     pub titles: HashMap<String, String>,
     pub songs: HashMap<String, Song>,
@@ -273,13 +275,18 @@ pub fn fetch_info(url: &str) -> Result<Info, String> {
 fn parse_info(v: &Value) -> Info {
     let entries = v["entries"].as_array();
     let count = v["playlist_count"].as_u64().or_else(|| entries.map(|e| e.len() as u64)).map(|c| c as u32);
-    let thumbnail =
-        v["thumbnails"].as_array().and_then(|t| t.last()).and_then(|t| t["url"].as_str()).map(str::to_owned).or_else(
-            || {
-                let id = entries?.first()?["id"].as_str()?;
-                Some(format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"))
-            },
-        );
+    let first_video = entries
+        .and_then(|e| e.first())
+        .and_then(|e| e["id"].as_str())
+        .map(|id| format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"));
+    let thumbnails = v["thumbnails"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .rev()
+        .filter_map(|t| t["url"].as_str().map(str::to_owned))
+        .chain(first_video)
+        .collect();
     // Los videos eliminados (por derechos de autor, por su autor) siguen en la lista, pero YouTube
     // ya no da su título: se dejan fuera para no saltar a ellos. Solo si el resto sí lo tiene, por
     // si algún día yt-dlp dejara de darlos.
@@ -291,7 +298,7 @@ fn parse_info(v: &Value) -> Info {
         } else {
             count
         },
-        thumbnail,
+        thumbnails,
         entries: entries
             .into_iter()
             .flatten()
@@ -333,6 +340,26 @@ fn friendly_error(stderr: &str) -> String {
     }
 }
 
+/// La primera portada que se pueda descargar. Se baja aparte y se mueve al final: un intento
+/// fallido no deja un archivo a medias que luego pareciera la portada.
+fn download_cover(urls: &[String], dest: &Path) -> bool {
+    let tmp = dest.with_extension("part");
+    for url in urls {
+        if download(url, &tmp) && std::fs::metadata(&tmp).is_ok_and(|m| m.len() > 0) {
+            return std::fs::rename(&tmp, dest).is_ok();
+        }
+    }
+    let _ = std::fs::remove_file(&tmp);
+    false
+}
+
+/// Vuelve a leer la lista de YouTube y a descargar su portada (si no tiene una imagen propia):
+/// para cuando no cargó o cambió.
+pub fn reload(id: &str) -> Result<Playlist, String> {
+    let _ = std::fs::remove_file(cover_path(id));
+    refresh(id)
+}
+
 fn download(url: &str, dest: &Path) -> bool {
     if let Some(dir) = dest.parent() {
         let _ = std::fs::create_dir_all(dir);
@@ -366,9 +393,7 @@ pub fn add(url: &str, name: Option<String>) -> Result<Playlist, String> {
     }
     let url = playlist_url(&id);
     let info = fetch_info(&url)?;
-    if let Some(thumb) = &info.thumbnail {
-        download(thumb, &cover_path(&id));
-    }
+    download_cover(&info.thumbnails, &cover_path(&id));
     let playlist = Playlist {
         id,
         url,
@@ -391,10 +416,8 @@ pub fn add(url: &str, name: Option<String>) -> Result<Playlist, String> {
 pub fn refresh(id: &str) -> Result<Playlist, String> {
     let info = fetch_info(&playlist_url(id))?;
     // Tras borrar la caché la portada ya no está: se vuelve a descargar.
-    if let Some(thumb) = &info.thumbnail
-        && !cover_path(id).exists()
-    {
-        download(thumb, &cover_path(id));
+    if !cover_path(id).exists() {
+        download_cover(&info.thumbnails, &cover_path(id));
     }
     let mut updated = None;
     update(id, |p| {
