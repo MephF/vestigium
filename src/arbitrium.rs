@@ -29,6 +29,9 @@ pub struct Settings {
     /// Cómo se ordenan los cajones de la sala: `lista`, `artista`, `decada`, `genero` o `duracion`.
     #[serde(default = "by_list")]
     pub room_sort: String,
+    /// Reproducir en aleatorio. Por defecto, en el orden de la lista.
+    #[serde(default)]
+    pub shuffle: bool,
 }
 
 fn by_list() -> String {
@@ -41,7 +44,7 @@ fn yes() -> bool {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { volume: None, normalize: true, effects: true, room_sort: by_list() }
+        Settings { volume: None, normalize: true, effects: true, room_sort: by_list(), shuffle: false }
     }
 }
 

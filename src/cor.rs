@@ -31,6 +31,7 @@ Uso:
   vestigium play   <url> [opciones]   Reproduce la lista (reemplaza lo que esté sonando)
   vestigium stop                      Detiene la reproducción
   vestigium pause                     Pausa / reanuda
+  vestigium shuffle [on|off]          Aleatorio o en orden (sin valor: cambia); se recuerda
   vestigium next | prev               Canción siguiente / anterior
   vestigium status                    Muestra qué está sonando
   vestigium queue                     Muestra la cola de canciones
@@ -58,7 +59,8 @@ Opciones:
   --name <texto>      Nombre de la lista (notificaciones y álbum en el widget)
   --icon <ruta>       Icono para las notificaciones
   --desktop <id>      Archivo .desktop sin extensión (KDE usa su icono para el reproductor)
-  --no-shuffle        Reproducir en orden
+  --shuffle           Reproducir en aleatorio (por defecto, lo último elegido con `shuffle`)
+  --no-shuffle        Reproducir en el orden de la lista
   --start <id>        Empezar por esta canción (ID del video)
   -- <args de mpv>    Argumentos extra para mpv (p. ej. -- --volume=60)
 ";
@@ -79,7 +81,7 @@ struct Opts {
 }
 
 fn parse_opts(args: &[String]) -> Result<Opts, String> {
-    let mut o = Opts { shuffle: true, ..Opts::default() };
+    let mut o = Opts { shuffle: arbitrium::load().shuffle, ..Opts::default() };
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut value = || it.next().cloned().ok_or(format!("falta el valor de {a}"));
@@ -87,6 +89,7 @@ fn parse_opts(args: &[String]) -> Result<Opts, String> {
             "--name" => o.name = value()?,
             "--icon" => o.icon = value()?,
             "--desktop" => o.desktop = value()?,
+            "--shuffle" => o.shuffle = true,
             "--no-shuffle" => o.shuffle = false,
             "--start" => o.start = Some(value()?),
             "--" => {
@@ -149,6 +152,7 @@ async fn main() -> ExitCode {
                 None => Err("No hay nada sonando.".into()),
             }
         }
+        Some("shuffle") => shuffle(&paths, args.get(1)).await,
         Some("status") => status(&paths).await,
         Some("queue") => print_queue(&paths).await,
         Some("jump") => match args.get(1).and_then(|n| n.parse::<usize>().ok()).filter(|&n| n > 0) {
@@ -310,6 +314,51 @@ async fn normalize(paths: &custos::Paths, value: Option<&String>) -> Result<(), 
     Ok(())
 }
 
+/// `vestigium shuffle [on|off]`: sin valor, cambia de uno a otro. Se recuerda para la próxima
+/// vez y, si algo suena, el motor reordena la cola.
+async fn shuffle(paths: &custos::Paths, value: Option<&String>) -> Result<(), String> {
+    let mpv = custos::connect(paths).await;
+    let now = match &mpv {
+        Some(mpv) => mpv.get(ordo::SHUFFLE_PROP).await.ok().and_then(|v| v.as_bool()),
+        None => None,
+    };
+    let on = match value.map(String::as_str) {
+        None => !now.unwrap_or(arbitrium::load().shuffle),
+        Some("on") => true,
+        Some("off") => false,
+        Some(_) => return Err(USAGE.clone()),
+    };
+    arbitrium::update(|s| s.shuffle = on)?;
+    if let Some(mpv) = mpv {
+        ordo::request_shuffle(&mpv, on).await?;
+    }
+    println!("{}", if on { "Aleatorio" } else { "En orden" });
+    Ok(())
+}
+
+/// Reordena la cola de mpv: aleatoria o en el orden de la lista guardada (`list_id`; un enlace
+/// sin guardar no tiene orden al que volver).
+async fn reorder(mpv: &organum::Mpv, list_id: Option<&str>, shuffle: bool) -> Result<(), String> {
+    let list = list_id
+        .and_then(|id| tabularium::load().into_iter().find(|p| p.id == id))
+        .map(|p| p.entries)
+        .unwrap_or_default();
+    if !shuffle && list.is_empty() {
+        return Ok(());
+    }
+    let playlist = mpv.get("playlist").await?;
+    let names = mpv.get(ordo::IDS_PROP).await.unwrap_or(Value::Null);
+    let items = playlist.as_array().map(Vec::as_slice).unwrap_or_default();
+    let ids: Vec<Option<String>> =
+        items.iter().map(|it| ordo::video_id_of(it["filename"].as_str().unwrap_or_default(), &names)).collect();
+    let current = items.iter().position(|it| it["current"].as_bool() == Some(true));
+    let plan = ordo::shuffle_plan(&ids, current, &list, shuffle, praeludium::randomizer());
+    for (from, to) in ordo::moves(&plan) {
+        mpv.command(json!(["playlist-move", from, to])).await?;
+    }
+    Ok(())
+}
+
 async fn sleep_timer(paths: &custos::Paths, value: Option<&String>) -> Result<(), String> {
     let mpv = custos::connect(paths).await.ok_or("No hay nada sonando.")?;
     let minutes = match value.map(String::as_str) {
@@ -458,19 +507,27 @@ fn build_queue(opts: &Opts) -> Option<Queue> {
     if opts.shuffle {
         praeludium::shuffle(&mut ids);
     }
-    match opts.start.as_ref().and_then(|start| ids.iter().position(|id| id == start)) {
-        // Empieza por la canción pedida; la de arranque preparada se guarda para otra vez.
-        Some(at) => {
+    let start = opts.start.as_ref().and_then(|start| ids.iter().position(|id| id == start));
+    match start {
+        // Empieza por la canción pedida. En orden, después siguen las de detrás en la lista (y al
+        // final, las de antes).
+        Some(at) if opts.shuffle => {
             let start = ids.remove(at);
             ids.insert(0, start);
         }
-        None if opts.shuffle => {
-            first = praeludium::take(&list_id).filter(|s| ids.contains(&s.info.id));
-            if let Some(f) = &first {
-                ids.retain(|id| *id != f.info.id);
-            }
-        }
+        Some(at) => ids.rotate_left(at),
         None => {}
+    }
+    // La canción de arranque ya resuelta, si es la que toca: en orden, la primera; en aleatorio,
+    // cualquiera. Si se pidió otra, se guarda para otra vez.
+    let usable = |s: &Stream| {
+        start.is_none() && if opts.shuffle { ids.contains(&s.info.id) } else { ids.first() == Some(&s.info.id) }
+    };
+    if praeludium::load(&list_id).is_some_and(|s| usable(&s)) {
+        first = praeludium::take(&list_id);
+    }
+    if let Some(f) = &first {
+        ids.retain(|id| *id != f.info.id);
     }
     let urls = ids.iter().map(|id| tabularium::watch_url(id)).collect();
     Some(Queue { list_id, first, urls })
@@ -630,6 +687,9 @@ async fn run_bridge(
     let base = OBSERVED.len() as u64;
     mpv.observe(base + 1, ordo::JUMP_PROP).await?;
     mpv.observe(base + 2, ordo::SLEEP_PROP).await?;
+    // Aleatorio o en orden: se anuncia el de ahora y se observa por si lo cambian.
+    mpv.command(json!(["set_property", ordo::SHUFFLE_PROP, opts.shuffle])).await?;
+    mpv.observe(base + 3, ordo::SHUFFLE_PROP).await?;
     // Los errores de mpv (no puede abrir una URL, falla yt-dlp dentro de mpv…) van al registro.
     mpv.command(json!(["request_log_messages", "error"])).await?;
 
@@ -694,6 +754,10 @@ async fn run_bridge(
     // Hasta que suena la primera canción no se lanza nada más con yt-dlp: competiría con ella.
     let mut started = false;
     let offline = Offline::default();
+    let mut shuffled = opts.shuffle;
+    // Mientras se reordena la cola, cada `playlist-move` cambia la posición: no se precarga hasta
+    // terminar.
+    let reordering = Arc::new(AtomicBool::new(false));
     loop {
         tokio::select! {
             ev = events.recv() => match ev {
@@ -771,6 +835,32 @@ async fn run_bridge(
                                 }
                                 continue;
                             }
+                            ordo::SHUFFLE_PROP => {
+                                if let Some(on) = data.as_bool().filter(|&on| on != shuffled) {
+                                    shuffled = on;
+                                    if let Err(e) = arbitrium::update(|s| s.shuffle = on) {
+                                        annales::error(&format!("guardar aleatorio: {e}"));
+                                    }
+                                    {
+                                        let mut player = iface.get_mut().await;
+                                        player.state.shuffle = on;
+                                        let _ = player.shuffle_changed(iface.signal_emitter()).await;
+                                    }
+                                    let (mpv, iface, prefetcher, busy) =
+                                        (mpv.clone(), iface.clone(), prefetcher.clone(), reordering.clone());
+                                    let list = list_id.clone();
+                                    busy.store(true, Ordering::SeqCst);
+                                    tokio::spawn(async move {
+                                        if let Err(e) = reorder(&mpv, list.as_deref(), on).await {
+                                            annales::error(&format!("reordenar la cola: {e}"));
+                                        }
+                                        busy.store(false, Ordering::SeqCst);
+                                        // Lo que viene ahora es otra canción: se precarga.
+                                        prefetcher.spawn(mpv, iface);
+                                    });
+                                }
+                                continue;
+                            }
                             ordo::SLEEP_PROP => {
                                 let now = praecursor::now();
                                 sleep_at = data.as_u64().filter(|&at| at > now).map(|at| {
@@ -797,7 +887,7 @@ async fn run_bridge(
                     if let Err(e) = nuntius::handle_event(&iface, &mpv, ev).await {
                         annales::error(&format!("error de D-Bus: {e}"));
                     }
-                    if wants_prefetch && started {
+                    if wants_prefetch && started && !reordering.load(Ordering::SeqCst) {
                         prefetcher.spawn(mpv.clone(), iface.clone());
                     }
                 }

@@ -260,8 +260,8 @@ impl Player {
 
     #[zbus(property)]
     async fn set_shuffle(&mut self, value: bool) {
-        let cmd = if value { "playlist-shuffle" } else { "playlist-unshuffle" };
-        self.run(json!([cmd])).await;
+        // El motor reordena la cola y recuerda la preferencia (como desde la ventana).
+        self.run(json!(["set_property", crate::ordo::SHUFFLE_PROP, value])).await;
         self.state.shuffle = value;
     }
 

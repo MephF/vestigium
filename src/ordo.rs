@@ -18,6 +18,9 @@ pub const IDS_PROP: &str = "user-data/vestigium/ids";
 pub const JUMP_PROP: &str = "user-data/vestigium/jump";
 /// Momento (Unix, s) en que el motor detiene la música; 0 o ausente: sin temporizador.
 pub const SLEEP_PROP: &str = "user-data/vestigium/sleep-at";
+/// `true`: aleatorio; `false`: en el orden de la lista. Lo escriben la ventana, la terminal y el
+/// widget de KDE; el motor lo observa y reordena la cola.
+pub const SHUFFLE_PROP: &str = "user-data/vestigium/shuffle";
 /// `true` mientras el motor espera a que vuelva internet (la cola queda detenida, no vacía).
 pub const OFFLINE_PROP: &str = "user-data/vestigium/offline";
 
@@ -157,6 +160,58 @@ pub async fn current_video_id(mpv: &Mpv) -> Option<String> {
     video_id_of(path.as_str()?, &ids)
 }
 
+/// El orden nuevo de la cola: en cada posición, el índice actual de la entrada que va ahí.
+///
+/// - Aleatorio: la que suena primero y detrás todas las demás barajadas (`below(n)`: un número
+///   al azar en `0..n`).
+/// - En orden: el de la lista guardada (`list`), siga sonando la que suena; las que no están en
+///   ella van al final. Lo que viene después es la siguiente de la lista.
+///
+/// No se usa `playlist-unshuffle` de mpv: el motor cambia entradas por su URL precargada y mpv
+/// pierde su lugar original.
+pub fn shuffle_plan(
+    ids: &[Option<String>],
+    current: Option<usize>,
+    list: &[String],
+    shuffle: bool,
+    mut below: impl FnMut(usize) -> usize,
+) -> Vec<usize> {
+    if shuffle {
+        let mut rest: Vec<usize> = (0..ids.len()).filter(|&i| Some(i) != current).collect();
+        for i in (1..rest.len()).rev() {
+            rest.swap(i, below(i + 1));
+        }
+        current.into_iter().chain(rest).collect()
+    } else {
+        let place: std::collections::HashMap<&str, usize> =
+            list.iter().enumerate().map(|(i, id)| (id.as_str(), i)).collect();
+        let mut order: Vec<usize> = (0..ids.len()).collect();
+        order.sort_by_key(|&i| ids[i].as_deref().and_then(|id| place.get(id)).copied().unwrap_or(usize::MAX));
+        order
+    }
+}
+
+/// Los `playlist-move` (desde, hasta) que llevan la cola al orden `plan`. Cada uno deja la
+/// entrada justo en `hasta`: las anteriores ya están en su sitio.
+pub fn moves(plan: &[usize]) -> Vec<(usize, usize)> {
+    let mut now: Vec<usize> = (0..plan.len()).collect();
+    let mut out = Vec::new();
+    for (to, want) in plan.iter().enumerate() {
+        let Some(from) = now.iter().position(|x| x == want) else { continue };
+        if from != to {
+            let item = now.remove(from);
+            now.insert(to, item);
+            out.push((from, to));
+        }
+    }
+    out
+}
+
+/// Pide al motor que reproduzca en aleatorio o en orden.
+pub async fn request_shuffle(mpv: &Mpv, on: bool) -> Result<(), String> {
+    mpv.command(json!(["set_property", SHUFFLE_PROP, on])).await.map(drop)
+}
+
 /// Pide al motor que salte a la entrada `index` (desde 0).
 pub async fn request_jump(mpv: &Mpv, index: usize) -> Result<(), String> {
     let mark = crate::praecursor::now_ms();
@@ -283,5 +338,38 @@ mod tests {
         assert_eq!(parse_jump(&json!("12:1797391305123")), Some(12));
         assert_eq!(parse_jump(&json!("x")), None);
         assert_eq!(parse_jump(&Value::Null), None);
+    }
+
+    #[test]
+    fn aleatorio_y_en_orden() {
+        let list: Vec<String> = ["a", "b", "c", "d", "e"].iter().map(|s| s.to_string()).collect();
+        let ids: Vec<Option<String>> = ["c", "a", "e", "b", "d"].iter().map(|s| Some(s.to_string())).collect();
+        // En orden: el de la lista, sonando «e» (índice 2).
+        let plan = shuffle_plan(&ids, Some(2), &list, false, |_| 0);
+        assert_eq!(plan, vec![1, 3, 0, 4, 2], "a b c d e");
+        // Aleatorio: la que suena primero y el resto barajado (con este «azar», rotado).
+        let plan = shuffle_plan(&ids, Some(2), &list, true, |_| 0);
+        assert_eq!(plan[0], 2);
+        let mut rest = plan[1..].to_vec();
+        rest.sort();
+        assert_eq!(rest, vec![0, 1, 3, 4], "están todas, una vez");
+        // Una que ya no está en la lista va al final.
+        let ids = vec![Some("x".to_string()), Some("b".into()), None, Some("a".into())];
+        assert_eq!(shuffle_plan(&ids, None, &list, false, |_| 0), vec![3, 1, 0, 2]);
+    }
+
+    #[test]
+    fn movimientos_de_la_cola() {
+        for plan in [vec![1, 3, 0, 4, 2], vec![0, 1, 2], vec![2, 1, 0], vec![4, 0, 3, 1, 2]] {
+            let mut queue: Vec<usize> = (0..plan.len()).collect();
+            // Como mpv: «playlist-move desde hasta» con desde > hasta deja la entrada en hasta.
+            for (from, to) in moves(&plan) {
+                assert!(from > to);
+                let item = queue.remove(from);
+                queue.insert(to, item);
+            }
+            assert_eq!(queue, plan);
+        }
+        assert!(moves(&[0, 1, 2]).is_empty(), "ya en orden: nada que mover");
     }
 }

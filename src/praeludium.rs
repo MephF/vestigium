@@ -2,8 +2,8 @@
 //!
 //! Canción de arranque «precalentada».
 //!
-//! Para que la primera canción suene al instante, se deja resuelta de antemano una canción
-//! al azar de cada lista (`~/.cache/vestigium/warm/<lista>.json`). Al pulsar ▶ el motor empieza
+//! Para que la primera canción suene al instante, se deja resuelta de antemano la primera de
+//! cada lista (o una al azar, en aleatorio) (`~/.cache/vestigium/warm/<lista>.json`). Al pulsar ▶ el motor empieza
 //! por ella y la consume; después prepara otra para la próxima vez. Las URL caducan a las
 //! ~6 h, así que también se renueva al abrir la ventana.
 
@@ -62,6 +62,12 @@ impl Rng {
     }
 }
 
+/// Un generador de números al azar en `0..n` (0 si n es 0), para muchos seguidos.
+pub fn randomizer() -> impl FnMut(usize) -> usize {
+    let mut rng = Rng::new();
+    move |n| if n == 0 { 0 } else { rng.below(n) }
+}
+
 /// Número al azar en `0..n` (0 si n es 0).
 pub fn random_below(n: usize) -> usize {
     if n == 0 { 0 } else { Rng::new().below(n) }
@@ -75,8 +81,9 @@ pub fn shuffle<T>(items: &mut [T]) {
     }
 }
 
-/// Deja lista una canción de arranque para la lista, si no la tiene ya.
-/// `refresh` vuelve a leer las canciones de YouTube; `exclude` evita repetir la que suena.
+/// Deja lista una canción de arranque para la lista, si no la tiene ya: en aleatorio, una al azar
+/// (sin repetir `exclude`, la que suena); en orden, la primera de la lista.
+/// `refresh` vuelve a leer las canciones de YouTube.
 pub async fn prepare(list_id: &str, refresh: bool, exclude: Option<&str>) -> Result<(), String> {
     let id = list_id.to_owned();
     let playlist = if refresh {
@@ -93,8 +100,12 @@ pub async fn prepare(list_id: &str, refresh: bool, exclude: Option<&str>) -> Res
         return Ok(());
     }
 
-    let mut candidates: Vec<&String> = playlist.entries.iter().filter(|e| Some(e.as_str()) != exclude).collect();
-    shuffle(&mut candidates);
+    let random = crate::arbitrium::load().shuffle;
+    let mut candidates: Vec<&String> =
+        playlist.entries.iter().filter(|e| !random || Some(e.as_str()) != exclude).collect();
+    if random {
+        shuffle(&mut candidates);
+    }
     // Algunos videos pueden no estar disponibles: se prueban hasta tres.
     let mut last_error = String::from("La lista no tiene canciones.");
     for video in candidates.into_iter().take(3) {
