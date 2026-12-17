@@ -4899,6 +4899,7 @@ name = "vestigium"
 version = "0.1.0"
 dependencies = [
  "i-slint-backend-testing",
+ "image",
  "libc",
  "serde",
  "serde_json",
