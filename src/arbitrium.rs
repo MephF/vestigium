@@ -26,6 +26,13 @@ pub struct Settings {
     /// Animaciones y efectos de sonido de la sala (el disco que gira, el que sale de su funda).
     #[serde(default = "yes")]
     pub effects: bool,
+    /// Cómo se ordenan los cajones de la sala: `lista`, `artista`, `decada`, `genero` o `duracion`.
+    #[serde(default = "by_list")]
+    pub room_sort: String,
+}
+
+fn by_list() -> String {
+    "lista".into()
 }
 
 fn yes() -> bool {
@@ -34,7 +41,7 @@ fn yes() -> bool {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { volume: None, normalize: true, effects: true }
+        Settings { volume: None, normalize: true, effects: true, room_sort: by_list() }
     }
 }
 
@@ -93,9 +100,9 @@ mod tests {
 
     #[test]
     fn volumen_guardado() {
-        let s = Settings { volume: Some(63.4), normalize: false, effects: true };
+        let s = Settings { volume: Some(63.4), normalize: false, ..Settings::default() };
         assert_eq!(mpv_args(&s), vec!["--volume=63".to_owned()]);
-        let s = Settings { volume: Some(140.0), normalize: false, effects: true };
+        let s = Settings { volume: Some(140.0), normalize: false, ..Settings::default() };
         assert_eq!(mpv_args(&s), vec!["--volume=100".to_owned()]);
     }
 }
