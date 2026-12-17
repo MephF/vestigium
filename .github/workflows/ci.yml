@@ -167,7 +167,7 @@ jobs:
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy-again.outputs.page_url }}
     # De una en una. Cada publicación arma los dos repositorios con lo último de cada uno, así que
     # si una espera y otra la reemplaza, no se pierde nada.
     concurrency:
@@ -211,4 +211,15 @@ jobs:
           echo "GitHub no registró el artefacto github-pages en 2 minutos" >&2
           exit 1
       - id: deploy
+        uses: actions/deploy-pages@v4
+        # Aun con la espera de arriba, a veces deploy-pages no ve el artefacto («No artifacts
+        # named github-pages»): falla antes de crear el despliegue, así que se puede repetir.
+        # Volver a lanzar el trabajo no sirve: el artefacto del primer intento sigue en la
+        # ejecución y entonces encuentra dos.
+        continue-on-error: true
+      - name: Esperar antes de repetir la publicación
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 30
+      - id: deploy-again
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
